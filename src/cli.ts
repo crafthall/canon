@@ -16,8 +16,8 @@
 import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { legacyHubNotice, resolveHubDir } from './model.ts';
-import { checkHub } from './check.ts';
+import { legacyHubNotice, resolveHubDir, upkeepPausedNotice } from './model.ts';
+import { checkHub, hubUpkeep } from './check.ts';
 import { hubReport } from './report.ts';
 import { isIsoDate } from './readers.ts';
 import { describeAction, parseNewArgs, planNew, PLANS_DIR, subSource, type PlanNewOptions, type ScaffoldSummary } from './scaffold.ts';
@@ -117,11 +117,13 @@ function check(argv: readonly string[], { root: defaultRoot = process.cwd(), lab
     return report.ok ? 0 : 1;
   }
   const { products, problems } = checkHub(source, { hubDir, only, newCommand, template: nodeSource(BUNDLED_TEMPLATE_DIR) });
+  const upkeep = hubUpkeep(source, hubDir);
+  const paused = upkeep.upkeep === 'paused' ? `\n${upkeepPausedNotice(upkeep.file)}` : '';
   if (problems.length) {
-    err(`${label} – ${problems.length} problem(s):\n  - ${problems.map((p) => p.message).join('\n  - ')}`);
+    err(`${label} – ${problems.length} problem(s):\n  - ${problems.map((p) => p.message).join('\n  - ')}${paused}`);
     return 1;
   }
-  log(`${label} – OK (${only ? only : `${products} product folder(s)`}): structure, lifecycle files, links, catalog, ADR index, app tags, one topic per page.`);
+  log(`${label} – OK (${only ? only : `${products} product folder(s)`}): structure, lifecycle files, links, catalog, ADR index, app tags, one topic per page.${paused}`);
   return 0;
 }
 

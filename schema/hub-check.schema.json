@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Crafthall Canon – canon check --json report",
-  "description": "Output of `canon check <id>|--all --json` (@crafthall/canon, src/report.ts), schemaVersion 1. A breaking change (a removed or renamed field, a changed type or meaning) raises schemaVersion; an added field does not, so readers (the Claude Code plugin, the HQ module – ADR-0002) ignore fields they do not know. The schema lists every field (additionalProperties false) so the package test catches a field added without updating it. Exit codes: 0 = no problem (ok true), 1 = problems found (ok false; a project package.json that is not JSON is the problem rule package-json), 2 = usage error and 3 = internal error – with 2 and 3 no report is printed.",
+  "description": "Output of `canon check <id>|--all --json` (@crafthall/canon, src/report.ts), schemaVersion 1. A breaking change (a removed or renamed field, a changed type or meaning) raises schemaVersion; an added field does not, so readers (the Claude Code plugin, the HQ module – ADR-0002) ignore fields they do not know. Added after 0.4.0: upkeep (optional here, so a 0.4.x report still validates; later versions always print it). The schema lists every field (additionalProperties false) so the package test catches a field added without updating it. Exit codes: 0 = no problem (ok true), 1 = problems found (ok false; a project package.json that is not JSON is the problem rule package-json), 2 = usage error and 3 = internal error – with 2 and 3 no report is printed.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -29,6 +29,14 @@
     },
     "scope": {
       "type": "string"
+    },
+    "upkeep": {
+      "type": "string",
+      "enum": [
+        "active",
+        "paused"
+      ],
+      "description": "Upkeep of the hub folder: paused when <hubDir>/README.md has upkeep: paused in its front matter (pages are checked but agents do not keep them current), else active. Added after 0.4.0 without a schemaVersion change (additive); a report without it means active."
     },
     "ok": {
       "type": "boolean"

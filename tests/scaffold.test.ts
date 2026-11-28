@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { allowedFile, checkHub, frontKeys, LAYOUT, linkTargets, memorySource, normalizePath, overlaySource, parseNewArgs, planNew, rebaseLinks, relativePath, type NewOptions } from '../src/index';
+import { allowedFile, checkHub, frontKeys, hubRootReadmeText, hubUpkeep, LAYOUT, linkTargets, memorySource, normalizePath, overlaySource, parseNewArgs, planNew, rebaseLinks, relativePath, type NewOptions } from '../src/index';
 import { BUNDLED_TEMPLATE_DIR, nodeSource } from '../src/node';
 
 const files = (dir: string, prefix = ''): string[] =>
@@ -95,11 +95,24 @@ describe('planNew on an in-memory repo', () => {
   it('plans the README and the Idea pages; applied to memory, the check passes', () => {
     const plan = planNew(memorySource({}), opts(['demo', '--issue', '7']), { today: '2026-11-26', template });
     expect(plan.errors).toEqual([]);
-    expect(plan.actions.map((a) => (a.kind === 'write' ? a.path : a.kind))).toEqual(['docs/crafthall/canon/demo/README.md', 'docs/crafthall/canon/demo/business-product/overview.md']);
+    expect(plan.actions.map((a) => (a.kind === 'write' ? a.path : a.kind))).toEqual(['docs/crafthall/canon/demo/README.md', 'docs/crafthall/canon/demo/business-product/overview.md', 'docs/crafthall/canon/README.md']);
     const repo = Object.fromEntries(plan.actions.map((a) => [(a as { path: string }).path, (a as { text: string }).text]));
+    // The hub folder's own README (none in the repository yet): upkeep active, one line on how to pause.
+    expect(repo['docs/crafthall/canon/README.md']).toBe(hubRootReadmeText());
+    expect(repo['docs/crafthall/canon/README.md']).toMatch(/^---\nupkeep: active\n---\n/);
+    expect(repo['docs/crafthall/canon/README.md']).toContain('upkeep: paused');
+    expect(hubUpkeep(memorySource(repo), 'docs/crafthall/canon')).toEqual({ upkeep: 'active', file: 'docs/crafthall/canon/README.md', problem: null });
     expect(repo['docs/crafthall/canon/demo/README.md']).toMatch(/- 2026-11-26 – Product folder created – #7\./);
     expect(repo['docs/crafthall/canon/demo/README.md']).not.toMatch(/^team:/m);
     expect(checkHub(memorySource(repo)).problems).toEqual([]);
+  });
+
+  it('keeps a hub folder README that exists (paused or not) and writes one into the legacy folder when that has none', () => {
+    const paused = '---\nupkeep: paused\n---\n\n# Hubs\n';
+    const kept = planNew(memorySource({ 'docs/crafthall/canon/README.md': paused }), opts(['demo']), { today: '2026-11-26', template });
+    expect(kept.actions.map((a) => (a as { path?: string }).path)).not.toContain('docs/crafthall/canon/README.md');
+    const legacy = planNew(memorySource({ 'docs/product-hub/old/README.md': 'x' }), opts(['demo']), { today: '2026-11-26', template });
+    expect(legacy.actions.filter((a) => a.kind === 'write').map((a) => (a as { path: string }).path)).toContain('docs/product-hub/README.md');
   });
 
   /** Applies a plan's actions to an in-memory file map (write, edit, mv, rmdir), as the node writer does on disk. */

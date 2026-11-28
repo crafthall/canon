@@ -6,7 +6,7 @@
  * Never overwrites: an existing or reserved id, an invalid id or an app of another product stop it before any write.
  */
 import { normalizePath, REQUIREMENT_FILES, frontKeys } from './check.ts';
-import { LEVEL_LABEL, REQUIREMENTS, RESERVED_IDS, STAGES, STAGE_OF_STATUS, type Level, resolveHubDir } from './model.ts';
+import { LEVEL_LABEL, REQUIREMENTS, RESERVED_IDS, STAGES, STAGE_OF_STATUS, type Level, hubRootReadme, resolveHubDir } from './model.ts';
 import { joinPath, type HubSource } from './source.ts';
 
 export const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -193,6 +193,14 @@ function appProjects(source: HubSource): AppProject[] {
 }
 
 /**
+ * The hub folder's own README.md that `canon new` (and so `canon init`) writes when the repository has none: front matter
+ * with `upkeep: active` and one line on what the folder is and how to pause upkeep.
+ */
+export function hubRootReadmeText(): string {
+  return '---\nupkeep: active\n---\n\n# Crafthall Canon\n\nOne folder per product, kept current in every change (Crafthall Canon, `@crafthall/canon`); set `upkeep: paused` above to stop updating the pages and keep them, `upkeep: active` to resume.\n';
+}
+
+/**
  * Plans the new product without writing anything. Returns { errors, actions, summary }; `actions` are
  * { kind: 'write', path, text } (new file), { kind: 'mv', from, to } (git mv), { kind: 'edit', path, text, note }
  * (existing file), { kind: 'rmdir', path } – all paths repo-relative.
@@ -309,6 +317,9 @@ export function planNew(source: HubSource, opts: NewOptions, { today = new Date(
   if (opts.pitch) readme = readme.replace(/^> One-line pitch\.$/m, `> ${opts.pitch}`);
   readme = readme.replace(/ – #<issue>\.$/m, opts.issue ? ` – #${opts.issue}.` : ` (\`${command}\`).`);
   actions.unshift({ kind: 'write', path: `${dir}/README.md`, text: front + readme.replace(/^\n+/, '\n') });
+  // The hub folder's own README holds `upkeep` (model.ts UPKEEP_STATES); created once, with the first product.
+  const rootReadme = hubRootReadme(hubDir);
+  if (source.read(rootReadme) == null) actions.push({ kind: 'write', path: rootReadme, text: hubRootReadmeText() });
 
   if (plan) {
     const to = `${dir}/business-product/business-plan.md`;

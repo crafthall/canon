@@ -1,9 +1,11 @@
 ---
 name: project-init
-description: Start a new or existing repository as a Crafthall project in one go – create its product hub, add the agent-rules snippet, run the Crafthall HQ team check offline, note the Optimize baseline, draft the hub from the code when the repository already has some (bootstrap), and show one summary with what to confirm. Use when someone asks to init, start, set up or "make this a Crafthall project", to add a Product Hub to a repository, or to start a new product on Crafthall.
+description: Start a repository as a Crafthall project (hub, agent rules, offline HQ team check, summary) – use only when the user asks to init, start or set up a Crafthall project or hub, never on your own.
 ---
 
 # Start a project as a Crafthall project
+
+**Only when the user asks** – to init, start or set up a repository as a Crafthall project, to add a product hub (Canon) to a repository, or to start a new product on Crafthall. Never start it on your own, for example because a repository has no hub. In one go it creates the product hub, adds the agent-rules snippet, runs the Crafthall HQ team check offline, notes the Optimize baseline, drafts the hub from the code when the repository already has some (bootstrap) and shows one summary with what to confirm.
 
 You run one command, `canon init`, and – only when it says so – the bootstrap skill, then show the person the summary. The command is deterministic and offline; the only step a model does is the bootstrap, and you do it in this session.
 
@@ -18,7 +20,7 @@ Inputs: a product id (lowercase kebab-case, e.g. `bike-gear-calc`), a stage (`id
 
    A refusal (exit 1: the hub folder exists, an invalid id, an app of another product) writes nothing; tell the person why and stop. `canon init` never overwrites a hub – to change an existing hub, edit it.
 2. **Run it** without `--dry-run`. Add `--json` if you want to read the steps; otherwise read the text summary. It runs, in order:
-   1. **scaffold** – the hub folder (`docs/crafthall/canon/<id>/`) with the pages the stage requires, as drafts;
+   1. **scaffold** – the hub folder (`docs/crafthall/canon/<id>/`) with the pages the stage requires, as drafts, and the hub folder's own `docs/crafthall/canon/README.md` when the repository has none (front matter `upkeep: active`; `upkeep: paused` there pauses upkeep and keeps every page);
    2. **bootstrap** – `pending` when the repository (or, when the host limits it, the `--app` folders) has code; `skipped` otherwise;
    3. **agent-rules** – the Canon agent rules appended to `CLAUDE.md` (or `AGENTS.md` when only that exists; created when neither exists); a block already there is left as it is. A host whose agent instructions already hold the rule skips it;
    4. **hq-check** – the Crafthall HQ team check on this machine (offline, nothing sent). Skipped with a message when HQ is not installed or the repository has no Claude Code agent team;

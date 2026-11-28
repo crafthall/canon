@@ -15,11 +15,12 @@
  *   9. a project in apps/ or libs/ tagged product:<id> without <hubDir>/<id>/README.md (`tagged-without-hub`), a
  *      product folder with a reserved name (`reserved-id`) and a stray file in <hubDir>/ (`hub-folder`),
  *  10. a project package.json in apps/ or libs/ that is not valid JSON, so its Nx tags cannot be read (`package-json`,
- *      reported as a problem, not a crash).
+ *      reported as a problem, not a crash),
+ *  11. an `upkeep` value in the front matter of <hubDir>/README.md other than active or paused (`front-matter`).
  * Pure: every read goes through a `HubSource` (or the callbacks of checkProduct / checkConsistency).
  */
 import { featureTableRows } from './readers.ts';
-import { FEATURE_STATUSES, FRONT_MATTER_KEYS, HUB_DIR, PRODUCT_STATUSES, REQUIREMENTS, RESERVED_IDS, STAGES, STAGE_OF_STATUS, WORKFLOW_PAGES, resolveHubDir } from './model.ts';
+import { FEATURE_STATUSES, FRONT_MATTER_KEYS, HUB_DIR, PRODUCT_STATUSES, REQUIREMENTS, RESERVED_IDS, STAGES, STAGE_OF_STATUS, UPKEEP_STATES, WORKFLOW_PAGES, hubRootReadme, resolveHubDir, type Upkeep } from './model.ts';
 import { joinPath, type HubSource } from './source.ts';
 
 /** Rule ids of the structure check (stable: the `--json` contract carries them). */
@@ -390,12 +391,27 @@ export interface CheckHubOptions {
   template?: HubSource | null;
 }
 
+/**
+ * Upkeep of a hub folder (UPKEEP_STATES): the `upkeep` key of `<hubDir>/README.md`'s front matter. `active` when the
+ * README, its front matter or the key is missing; an unknown value is reported as `problem` and counts as `active`.
+ */
+export function hubUpkeep(source: HubSource, hubDir: string): { upkeep: Upkeep; file: string; problem: CheckProblem | null } {
+  const file = hubRootReadme(hubDir);
+  const raw = frontKeys(source.read(file))?.upkeep;
+  if (raw == null) return { upkeep: 'active', file, problem: null };
+  const value = raw.replace(/^(["'])(.*)\1$/, '$2').trim();
+  if ((UPKEEP_STATES as readonly string[]).includes(value)) return { upkeep: value as Upkeep, file, problem: null };
+  return { upkeep: 'active', file, problem: { rule: 'front-matter', file, message: `${file}: upkeep "${value}" is not one of ${UPKEEP_STATES.join(', ')} (upkeep: paused pauses the upkeep of every page; remove the key to keep them current)` } };
+}
+
 /** Checks every product folder under `hubDir` (or only `only`). `products` counts product folders ("_" folders not). */
 export function checkHub(source: HubSource, { hubDir = resolveHubDir((p) => source.isDir(p)).hubDir, only = null, newCommand = 'canon new', template = null }: CheckHubOptions = {}): { products: number; problems: CheckProblem[] } {
   if (!source.isDir(hubDir)) return { products: 0, problems: [] };
   const problems: CheckProblem[] = [];
   let products = 0;
   const exists = (p: string) => source.read(p) != null || source.isDir(p);
+  const upkeep = hubUpkeep(source, hubDir).problem;
+  if (upkeep) problems.push(upkeep);
   for (const name of source.list(hubDir).sort()) {
     const abs = joinPath(hubDir, name);
     if (!source.isDir(abs)) {

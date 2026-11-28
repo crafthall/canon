@@ -5,7 +5,7 @@ This repository is the single source of the Crafthall Canon framework: the `@cra
 skills (`plugin/`), the framework docs (`docs/`) and the worked example (`examples/`). Repositories that use it install
 it as a git dependency pinned to a release tag; they never copy its files.
 
-Private repository, no outside collaborators, nothing published. Write everything in English.
+Public repository (MIT, since 2026-11-27). Write everything in English.
 
 ## Set up
 

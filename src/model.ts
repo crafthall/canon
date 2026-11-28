@@ -28,6 +28,22 @@ export function resolveHubDir(isDir: (path: string) => boolean): { hubDir: strin
 export function legacyHubNotice(): string {
   return `the hub is at ${LEGACY_HUB_DIR}/, the location used up to 0.2.x – move it with: mkdir -p ${CRAFTHALL_DIR} && git mv ${LEGACY_HUB_DIR} ${HUB_DIR}`;
 }
+/**
+ * Upkeep of the whole hub folder: the key `upkeep` in the front matter of the hub folder's own README.md
+ * (`<hubDir>/README.md`, e.g. docs/crafthall/canon/README.md or the legacy docs/product-hub/README.md). `active` (the
+ * default: no README, no front matter or no key) means agents keep the pages current in every change; `paused` keeps
+ * every page and the check, and tells agents not to update the pages (Crafthall HQ ADR-0011). Another value is a
+ * structure problem (rule `front-matter`).
+ */
+export const UPKEEP_STATES = ['active', 'paused'] as const;
+export type Upkeep = (typeof UPKEEP_STATES)[number];
+/** The file whose front matter holds `upkeep`: the hub folder's own README.md. */
+export const hubRootReadme = (hubDir: string): string => `${hubDir.replace(/\/+$/, '')}/README.md`;
+/** The one line a check prints when upkeep is paused. */
+export function upkeepPausedNotice(file: string): string {
+  return `Upkeep is paused (upkeep: paused in ${file}) – pages are checked but not kept current.`;
+}
+
 /** Product status in the hub README front matter; `paused` and `retired` are not assessed. */
 export const PRODUCT_STATUSES = ['idea', 'validation', 'building', 'live', 'paused', 'retired'] as const;
 export const FEATURE_STATUSES = ['specified', 'building', 'built', 'partial', 'later', 'removed'] as const;

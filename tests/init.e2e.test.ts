@@ -118,7 +118,7 @@ describe('canon init end to end in a clean repository', () => {
     expect([j.code, report.ok, report.problems]).toEqual([0, true, []]);
     expect(report.products[0].findings.map((f) => [f.kind, f.area])).toEqual([['stale', 'overview']]);
     // Everything is committed: nothing outside the hub and CLAUDE.md was written.
-    expect(sh(dir, env, ['git', 'ls-files']).out.trim().split('\n').sort()).toEqual(['CLAUDE.md', 'docs/crafthall/canon/demo-calc/README.md', 'docs/crafthall/canon/demo-calc/business-product/overview.md']);
+    expect(sh(dir, env, ['git', 'ls-files']).out.trim().split('\n').sort()).toEqual(['CLAUDE.md', 'docs/crafthall/canon/README.md', 'docs/crafthall/canon/demo-calc/README.md', 'docs/crafthall/canon/demo-calc/business-product/overview.md']);
   });
 
   it('HQ installed as a Claude Code plugin: found, run offline (no HQ settings, empty config folder), verdict recorded', () => {

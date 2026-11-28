@@ -18,6 +18,11 @@ function resolveHubDir(isDir) {
 function legacyHubNotice() {
   return `the hub is at ${LEGACY_HUB_DIR}/, the location used up to 0.2.x \u2013 move it with: mkdir -p ${CRAFTHALL_DIR} && git mv ${LEGACY_HUB_DIR} ${HUB_DIR}`;
 }
+var UPKEEP_STATES = ["active", "paused"];
+var hubRootReadme = (hubDir) => `${hubDir.replace(/\/+$/, "")}/README.md`;
+function upkeepPausedNotice(file) {
+  return `Upkeep is paused (upkeep: paused in ${file}) \u2013 pages are checked but not kept current.`;
+}
 var PRODUCT_STATUSES = ["idea", "validation", "building", "live", "paused", "retired"];
 var FEATURE_STATUSES = ["specified", "building", "built", "partial", "later", "removed"];
 var ADR_STATUSES = ["proposed", "accepted", "superseded", "rejected"];
@@ -966,11 +971,21 @@ function taggedProjects(source) {
   for (const { dir, tags } of projects(source)) for (const t of tags || []) if (t.startsWith("product:")) out.push({ dir, product: t.slice("product:".length) });
   return out;
 }
+function hubUpkeep(source, hubDir) {
+  const file = hubRootReadme(hubDir);
+  const raw = frontKeys(source.read(file))?.upkeep;
+  if (raw == null) return { upkeep: "active", file, problem: null };
+  const value = raw.replace(/^(["'])(.*)\1$/, "$2").trim();
+  if (UPKEEP_STATES.includes(value)) return { upkeep: value, file, problem: null };
+  return { upkeep: "active", file, problem: { rule: "front-matter", file, message: `${file}: upkeep "${value}" is not one of ${UPKEEP_STATES.join(", ")} (upkeep: paused pauses the upkeep of every page; remove the key to keep them current)` } };
+}
 function checkHub(source, { hubDir = resolveHubDir((p) => source.isDir(p)).hubDir, only = null, newCommand = "canon new", template = null } = {}) {
   if (!source.isDir(hubDir)) return { products: 0, problems: [] };
   const problems = [];
   let products = 0;
   const exists = (p) => source.read(p) != null || source.isDir(p);
+  const upkeep = hubUpkeep(source, hubDir).problem;
+  if (upkeep) problems.push(upkeep);
   for (const name of source.list(hubDir).sort()) {
     const abs = joinPath(hubDir, name);
     if (!source.isDir(abs)) {
@@ -1059,6 +1074,7 @@ function hubReport(source, { hubDir = resolveHubDir((p) => source.isDir(p)).hubD
     tool: "hub",
     hubDir,
     scope: only || "all",
+    upkeep: hubUpkeep(source, hubDir).upkeep,
     ok: problems.length === 0,
     counts: { products: picked.length, problems: problems.length, findings: picked.reduce((n, p) => n + p.findings.length, 0) },
     problems,
@@ -1169,6 +1185,9 @@ function appProjects(source) {
     return { dir: `apps/${d}`, names: [pkg.nx?.name, pkg.name, d].filter((x) => !!x), pkg, text };
   });
 }
+function hubRootReadmeText() {
+  return "---\nupkeep: active\n---\n\n# Crafthall Canon\n\nOne folder per product, kept current in every change (Crafthall Canon, `@crafthall/canon`); set `upkeep: paused` above to stop updating the pages and keep them, `upkeep: active` to resume.\n";
+}
 function planNew(source, opts, { today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10), hubDir = resolveHubDir((p) => source.isDir(p)).hubDir, template, templateLabel, teams = null, plansDir = PLANS_DIR, movedPathsFile = null, command = "canon new" } = {}) {
   const errors = [];
   const id = opts.id || "";
@@ -1271,6 +1290,8 @@ ${statusRows.join("\n")}`);
   if (opts.pitch) readme = readme.replace(/^> One-line pitch\.$/m, `> ${opts.pitch}`);
   readme = readme.replace(/ – #<issue>\.$/m, opts.issue ? ` \u2013 #${opts.issue}.` : ` (\`${command}\`).`);
   actions.unshift({ kind: "write", path: `${dir}/README.md`, text: front + readme.replace(/^\n+/, "\n") });
+  const rootReadme = hubRootReadme(hubDir);
+  if (source.read(rootReadme) == null) actions.push({ kind: "write", path: rootReadme, text: hubRootReadmeText() });
   if (plan) {
     const to = `${dir}/business-product/business-plan.md`;
     const modelTo = `${dir}/business-product/business-model.json`;
@@ -1700,12 +1721,15 @@ function check(argv, { root: defaultRoot = process.cwd(), label = "canon check",
     return report.ok ? 0 : 1;
   }
   const { products, problems } = checkHub(source, { hubDir, only, newCommand, template: nodeSource(BUNDLED_TEMPLATE_DIR) });
+  const upkeep = hubUpkeep(source, hubDir);
+  const paused = upkeep.upkeep === "paused" ? `
+${upkeepPausedNotice(upkeep.file)}` : "";
   if (problems.length) {
     err(`${label} \u2013 ${problems.length} problem(s):
-  - ${problems.map((p) => p.message).join("\n  - ")}`);
+  - ${problems.map((p) => p.message).join("\n  - ")}${paused}`);
     return 1;
   }
-  log(`${label} \u2013 OK (${only ? only : `${products} product folder(s)`}): structure, lifecycle files, links, catalog, ADR index, app tags, one topic per page.`);
+  log(`${label} \u2013 OK (${only ? only : `${products} product folder(s)`}): structure, lifecycle files, links, catalog, ADR index, app tags, one topic per page.${paused}`);
   return 0;
 }
 function runNew(argv, o = {}) {
@@ -1848,8 +1872,33 @@ if (invoked) process.exitCode = main(process.argv.slice(2));
 
 // src/plugin-runner.ts
 var PLUGIN_NAME = "crafthall-canon";
-var PLUGIN_CHECK_LABEL = `${PLUGIN_NAME} check`;
-var PLUGIN_CHECK_USAGE = `usage: /${PLUGIN_NAME}:check [<id>|--all] [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>] (no <id> = --all)`;
+var PLUGIN_NAME_ENV = "CANON_PLUGIN_NAME";
+var PLUGIN_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+function pluginNames(plugin = PLUGIN_NAME) {
+  const checkCommand = plugin === PLUGIN_NAME ? "check" : "canon-check";
+  return {
+    plugin,
+    checkCommand,
+    checkLabel: `${plugin} ${checkCommand}`,
+    checkUsage: `usage: /${plugin}:${checkCommand} [<id>|--all] [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>] (no <id> = --all)`
+  };
+}
+var PLUGIN_CHECK_LABEL = pluginNames().checkLabel;
+var PLUGIN_CHECK_USAGE = pluginNames().checkUsage;
+function resolvePluginName(argv, env = {}) {
+  let name = env[PLUGIN_NAME_ENV] || PLUGIN_NAME;
+  let rest = [...argv];
+  let source = PLUGIN_NAME_ENV;
+  if (rest[0] === "--plugin-name") {
+    const v = rest[1];
+    if (v == null || v.startsWith("--")) return { name: PLUGIN_NAME, argv: rest, error: "--plugin-name needs a value" };
+    name = v;
+    rest = rest.slice(2);
+    source = "--plugin-name";
+  }
+  if (!PLUGIN_NAME_RE.test(name)) return { name: PLUGIN_NAME, argv: rest, error: `${source} "${name}" is not a plugin name (lowercase kebab-case, e.g. crafthall-hq)` };
+  return { name, argv: rest, error: null };
+}
 var VALUE_OPTIONS = /* @__PURE__ */ new Set(["--root", "--hub-dir", "--plans-dir", "--today"]);
 function pluginCheckArgs(argv) {
   let target = false;
@@ -1861,12 +1910,14 @@ function pluginCheckArgs(argv) {
   return target ? [...argv] : ["--all", ...argv];
 }
 var pct = (c) => c == null ? "not assessed" : `completeness ${Math.round(c * 100)} %`;
-function formatPluginReport(report, label = PLUGIN_CHECK_LABEL) {
+function formatPluginReport(report, names = pluginNames()) {
+  const label = names.checkLabel;
   const scope = report.scope === "all" ? `${report.counts.products} product folder(s)` : report.scope;
   const { problems, findings } = report.counts;
   const lines = [
     problems ? `${label} \u2013 ${problems} problem(s), ${findings} finding(s) (${scope})` : `${label} \u2013 OK, ${findings} finding(s) (${scope}): structure, lifecycle files, links, catalog, ADR index, app tags, one topic per page.`
   ];
+  if (report.upkeep === "paused") lines.push(upkeepPausedNotice(hubRootReadme(report.hubDir)));
   if (problems) {
     lines.push("", "Problems (each fails the check):");
     for (const p of report.problems) lines.push(`  - ${p.message}`);
@@ -1877,34 +1928,42 @@ function formatPluginReport(report, label = PLUGIN_CHECK_LABEL) {
     lines.push(p.findings.length ? `${head}, ${p.findings.length} finding(s):` : `${head}, no findings`);
     for (const f of p.findings) lines.push(`    - [${f.kind}] ${f.area}: ${f.text} (${f.file})`);
   }
-  if (!report.products.length && !problems) lines.push("", `No product hub under ${report.hubDir}/ \u2013 start one with /${PLUGIN_NAME}:project-init (or canon new <id>).`);
+  if (!report.products.length && !problems) lines.push("", `No product hub under ${report.hubDir}/ \u2013 start one with /${names.plugin}:project-init (or canon new <id>).`);
   if (report.errors.length) {
     lines.push("", "Not read:");
     for (const e of report.errors) lines.push(`  - ${e}`);
   }
   return lines.join("\n");
 }
-function runPluginCheck(argv, { log = console.log, err = console.error } = {}) {
+function runPluginCheck(argv, { log = console.log, err = console.error } = {}, names = pluginNames()) {
   const args = pluginCheckArgs(argv);
   const json = args.includes("--json");
   let out = "";
-  const code = runCheck(json ? args : [...args, "--json"], { label: PLUGIN_CHECK_LABEL, usage: PLUGIN_CHECK_USAGE, log: (s) => out += s, err });
+  const code = runCheck(json ? args : [...args, "--json"], { label: names.checkLabel, usage: names.checkUsage, log: (s) => out += s, err });
   if (code !== 0 && code !== 1) return code;
   if (json) log(out);
-  else log(formatPluginReport(JSON.parse(out)));
+  else log(formatPluginReport(JSON.parse(out), names));
   return code;
 }
-function pluginMain(argv, io = {}) {
-  const [cmd, ...rest] = argv;
-  if (cmd === "check") return runPluginCheck(rest, io);
-  return main(argv, io);
+function pluginMain(argv, io = {}, env = process.env) {
+  const { name, argv: rest0, error } = resolvePluginName(argv, env);
+  if (error) {
+    (io.err ?? console.error)(`hub \u2013 ${error}`);
+    return 2;
+  }
+  const [cmd, ...rest] = rest0;
+  if (cmd === "check") return runPluginCheck(rest, io, pluginNames(name));
+  return main(rest0, io);
 }
 export {
   PLUGIN_CHECK_LABEL,
   PLUGIN_CHECK_USAGE,
   PLUGIN_NAME,
+  PLUGIN_NAME_ENV,
   formatPluginReport,
   pluginCheckArgs,
   pluginMain,
+  pluginNames,
+  resolvePluginName,
   runPluginCheck
 };
