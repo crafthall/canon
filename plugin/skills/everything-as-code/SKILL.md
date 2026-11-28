@@ -1,9 +1,17 @@
 ---
 name: everything-as-code
-description: Keep a Crafthall Canon current in the same change – given the change (a diff, a branch or a description of a feature, price, campaign, gate or decision), list the hub pages it made untrue, update them, add the changelog line, and run the hub check; or state "no product doc change - <reason>" for a change with no product impact. Use before handing over or committing any change to a product that has a hub under docs/crafthall/canon/.
+description: Keep the Crafthall Canon hub current in the same change – use before handing over any product change, but only when docs/crafthall/canon/ (or docs/product-hub/) exists and upkeep is not paused.
 ---
 
 # Every product change lands in the hub
+
+## When this applies
+
+Only in a repository with a hub folder: `docs/crafthall/canon/` (or the legacy `docs/product-hub/` of 0.2.x). No hub folder: this skill does nothing (it never creates one; starting a hub is the skill `project-init`, and only when the user asks).
+
+**Upkeep paused.** First read the front matter of the hub folder's own README: `docs/crafthall/canon/README.md` (legacy: `docs/product-hub/README.md`). If it says `upkeep: paused`, do nothing else – no page edits, no changelog line, no check – and say exactly one line: `Canon upkeep is paused (upkeep: paused in <that file>) – set upkeep: active there (or remove the key) to resume.` A missing README, no front matter or `upkeep: active` means upkeep is on.
+
+Use it before handing over or committing any change to a product that has a hub: a diff, a branch, or a described change to a feature, price, campaign, gate or decision. You list the hub pages the change made untrue, update them, add the changelog line and run the hub check – or state `no product doc change: <reason>` for a change with no product impact.
 
 The repository is the single record of the whole product – code, features, prices, channels, gates, decisions. A change that leaves its hub page untrue makes the hub look current while it is not. You update the hub **in the same change**, before you hand it over.
 

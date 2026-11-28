@@ -1,7 +1,10 @@
 // The standalone Claude Code plugin crafthall-canon (ADR-0002 release form 2, see CONTRIBUTING.md). Runs in `npm test`
 // with no `claude` binary; the real install into an isolated Claude Code is tests/plugin-install.claude.test.ts.
 //   manifest  every skill folder and command file the plugin holds is in plugin.json and nothing listed is missing;
-//             every skill has its name and a description; no symbolic link (Claude Code drops links out of a plugin)
+//             every skill has its name and a one-sentence description (<= 200 chars) with its trigger; a command that
+//             runs `; echo` allows Bash(echo:*); no symbolic link (Claude Code drops links out of a plugin)
+//   name      the plugin name from the runtime (--plugin-name / CANON_PLUGIN_NAME): the defaults print the 0.4.0 text
+//             byte for byte (golden + differential), a host name relabels only the check (unit + property + e2e)
 //   fresh     the committed bundle (plugin/scripts/hub-core.mjs) and template copy equal a fresh build
 //   args      the command's arguments: id, --all, --json, no id = --all, bad arguments exit 2 (unit + property: the
 //             plugin's exit code is always canon check's for the same arguments)
@@ -16,7 +19,7 @@ import fc from 'fast-check';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseDoc } from '../src/front-matter';
 import { runCheck } from '../src/cli';
-import { formatPluginReport, pluginCheckArgs, runPluginCheck, PLUGIN_NAME } from '../src/plugin-runner';
+import { formatPluginReport, pluginCheckArgs, pluginMain, pluginNames, resolvePluginName, runPluginCheck, PLUGIN_CHECK_LABEL, PLUGIN_CHECK_USAGE, PLUGIN_NAME, PLUGIN_NAME_ENV } from '../src/plugin-runner';
 import type { HubReport } from '../src/report';
 import { FIXTURE_TODAY, contractView, fixtures } from './fixtures/index';
 import { runCommand, walk } from './plugin-kit';
@@ -55,8 +58,43 @@ describe('plugin manifest and layout', () => {
   it.each(skillDirs)('skill %s: SKILL.md with its own name and a description; no skill named like the command', (dir) => {
     const { meta } = parseDoc(readFileSync(join(PLUGIN, 'skills', dir, 'SKILL.md'), 'utf8'));
     expect(meta.name).toBe(dir);
-    expect(String(meta.description ?? '').length).toBeGreaterThan(80);
+    const description = String(meta.description ?? '');
+    expect(description.length).toBeGreaterThan(80);
+    // Descriptions load into every Claude Code session: one short sentence each.
+    expect(description.length, description).toBeLessThanOrEqual(200);
+    expect(description.replace(/\b(e\.g|i\.e)\./g, '').match(/[.!?](\s|$)/g), `one sentence: ${description}`).toHaveLength(1);
     expect(MANIFEST.metadata.commands).not.toContain(dir);
+  });
+
+  it('skill descriptions keep their trigger conditions; the hub skills apply only to a hub', () => {
+    const desc = (dir: string) => String(parseDoc(readFileSync(join(PLUGIN, 'skills', dir, 'SKILL.md'), 'utf8')).meta.description);
+    expect(desc('everything-as-code')).toMatch(/docs\/crafthall\/canon\/ .*exists.*upkeep is not paused/);
+    for (const dir of ['project-init', 'bootstrap']) expect(desc(dir)).toMatch(/only when the user asks.*never on your own/);
+    expect(desc('hub-check')).toMatch(/when (someone|the user) asks to check a hub/);
+  });
+
+  it('everything-as-code stops at upkeep: paused (one line, how to resume) in the new and the legacy hub folder', () => {
+    const body = readFileSync(join(PLUGIN, 'skills', 'everything-as-code', 'SKILL.md'), 'utf8');
+    for (const f of ['docs/crafthall/canon/README.md', 'docs/product-hub/README.md']) expect(body).toContain(f);
+    expect(body).toContain('upkeep: paused');
+    expect(body).toMatch(/upkeep: active/);
+  });
+
+  it('every command whose shell line runs `; echo` allows Bash(echo:*) (else Claude Code asks for approval, and -p refuses)', () => {
+    const files = readdirSync(join(PLUGIN, 'commands')).filter((f) => f.endsWith('.md'));
+    let seen = 0;
+    for (const f of files) {
+      const text = readFileSync(join(PLUGIN, 'commands', f), 'utf8');
+      const allowed = String(parseDoc(text).meta['allowed-tools'] ?? '').split(',').map((t) => t.trim());
+      for (const line of text.split('\n').filter((l) => /^!`/.test(l))) {
+        if (/;\s*echo\b/.test(line)) {
+          seen++;
+          expect(allowed, f).toContain('Bash(echo:*)');
+        }
+        if (/^!`node\b/.test(line)) expect(allowed, f).toContain('Bash(node:*)');
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
   });
 
   it('holds only regular files – no symbolic link, which Claude Code would drop from the installed copy', () => {
@@ -142,6 +180,84 @@ describe('command arguments', () => {
       }),
       { numRuns: 150 },
     );
+  });
+});
+
+describe('plugin name from the runtime (--plugin-name, CANON_PLUGIN_NAME)', () => {
+  const drifted = fixtures().find((f) => f.name === 'drifted')!;
+  const capture = (argv: string[], env: Record<string, string | undefined> = {}) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = pluginMain(argv, { log: (x) => out.push(x), err: (x) => err.push(x) }, env);
+    return { code, out: out.join('\n'), err: err.join('\n') };
+  };
+  const args = ['check', '--root', drifted.root, '--today', FIXTURE_TODAY];
+
+  it('the defaults are the 0.4.0 strings, byte for byte (golden)', () => {
+    expect(PLUGIN_NAME).toBe('crafthall-canon');
+    expect(PLUGIN_CHECK_LABEL).toBe('crafthall-canon check');
+    expect(PLUGIN_CHECK_USAGE).toBe('usage: /crafthall-canon:check [<id>|--all] [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>] (no <id> = --all)');
+    expect(pluginNames()).toEqual({ plugin: 'crafthall-canon', checkCommand: 'check', checkLabel: PLUGIN_CHECK_LABEL, checkUsage: PLUGIN_CHECK_USAGE });
+  });
+
+  it('differential: no name, --plugin-name crafthall-canon and CANON_PLUGIN_NAME=crafthall-canon print the same, on every fixture and on errors', () => {
+    for (const f of fixtures()) {
+      for (const extra of [[], ['--json'], ['--bogus'], ['nope']]) {
+        const a = ['check', '--root', f.root, '--today', FIXTURE_TODAY, ...extra];
+        const base = capture(a);
+        expect(capture(['--plugin-name', 'crafthall-canon', ...a]), `${f.name} ${extra}`).toEqual(base);
+        expect(capture(a, { [PLUGIN_NAME_ENV]: 'crafthall-canon' })).toEqual(base);
+        expect(capture(a, { [PLUGIN_NAME_ENV]: '' })).toEqual(base);
+      }
+    }
+  });
+
+  it('a host name relabels the check only: <name> canon-check, /<name>:canon-check, /<name>:project-init', () => {
+    const base = capture(args);
+    const hq = capture(['--plugin-name', 'crafthall-hq', ...args]);
+    expect(hq.code).toBe(base.code);
+    expect(hq.out).toBe(base.out.replaceAll('crafthall-canon check', 'crafthall-hq canon-check'));
+    expect(hq.out).toMatch(/^crafthall-hq canon-check – 14 problem\(s\)/);
+    expect(capture(args, { [PLUGIN_NAME_ENV]: 'crafthall-hq' })).toEqual(hq);
+    // The flag wins over the environment.
+    expect(capture(['--plugin-name', 'crafthall-hq', ...args], { [PLUGIN_NAME_ENV]: 'other-host' })).toEqual(hq);
+    const usage = capture(['--plugin-name', 'crafthall-hq', 'check', '--bogus']);
+    expect([usage.code, usage.err]).toEqual([2, expect.stringContaining('usage: /crafthall-hq:canon-check [<id>|--all]')]);
+    expect(usage.err).toMatch(/^crafthall-hq canon-check – unknown option --bogus/);
+    const empty = { schemaVersion: 1, tool: 'hub', hubDir: 'docs/crafthall/canon', scope: 'all', upkeep: 'active', ok: true, counts: { products: 0, problems: 0, findings: 0 }, problems: [], products: [], errors: [] } as HubReport;
+    expect(formatPluginReport(empty, pluginNames('crafthall-hq'))).toContain('start one with /crafthall-hq:project-init');
+    expect(formatPluginReport(empty)).toContain('start one with /crafthall-canon:project-init');
+    // JSON is the report, whatever the name.
+    expect(capture(['--plugin-name', 'crafthall-hq', ...args, '--json']).out).toBe(capture([...args, '--json']).out);
+  });
+
+  it('other commands are the canon CLI unchanged; a bad name or a missing value is a usage error (exit 2)', () => {
+    expect(capture(['--plugin-name', 'crafthall-hq', 'help'])).toEqual(capture(['help']));
+    expect(capture(['--plugin-name'])).toMatchObject({ code: 2, err: 'hub – --plugin-name needs a value' });
+    expect(capture(['--plugin-name', 'Crafthall HQ', 'check'])).toMatchObject({ code: 2, err: expect.stringMatching(/not a plugin name/) });
+    expect(capture(['check'], { [PLUGIN_NAME_ENV]: 'bad/name' })).toMatchObject({ code: 2, err: expect.stringMatching(/CANON_PLUGIN_NAME "bad\/name"/) });
+    expect(resolvePluginName(['--plugin-name', 'x-y', 'check', '--all'])).toEqual({ name: 'x-y', argv: ['check', '--all'], error: null });
+  });
+
+  it('property: any kebab-case name prints the default text with only the label and command names changed', () => {
+    const base = capture(args);
+    fc.assert(
+      fc.property(fc.stringMatching(/^[a-z0-9]{1,8}(-[a-z0-9]{1,8}){0,2}$/), (name) => {
+        const r = capture(['--plugin-name', name, ...args]);
+        const names = pluginNames(name);
+        expect(r.code).toBe(base.code);
+        expect(r.out).toBe(base.out.replaceAll('crafthall-canon check', names.checkLabel));
+      }),
+      { numRuns: 60 },
+    );
+  });
+
+  it('the committed launcher passes --plugin-name through (separate process)', () => {
+    const r = spawnSync(process.execPath, [join(PLUGIN, 'scripts', 'hub.mjs'), '--plugin-name', 'crafthall-hq', ...args], { encoding: 'utf8' });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toMatch(/^crafthall-hq canon-check – 14 problem\(s\), \d+ finding\(s\)/);
+    const e = spawnSync(process.execPath, [join(PLUGIN, 'scripts', 'hub.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, [PLUGIN_NAME_ENV]: 'crafthall-hq' } });
+    expect(e.stdout).toBe(r.stdout);
   });
 });
 

@@ -6,9 +6,22 @@
 - **Skills** (`skills/`, invoked as `/crafthall-canon:<name>` or picked by Claude from their descriptions):
   - `project-init` – start a repository as a Crafthall project: `canon init` (hub folder, agent-rules snippet, Crafthall HQ team check when HQ is installed – skipped otherwise, summary), then the bootstrap when the repository has code;
   - `bootstrap` – draft a hub from the repository, every sentence with a source or marked as a hypothesis;
-  - `everything-as-code` – in every change, update the hub pages the change made untrue and the changelog;
+  - `everything-as-code` – in every change, update the hub pages the change made untrue and the changelog; only with a hub folder, and it does nothing but say so when the hub folder's README says `upkeep: paused`;
   - `hub-check` – the check, then a semantic read of the pages against each other and the code.
 - **Runner** `scripts/hub.mjs` – the `canon` command line (`check`, `new`, `init`) for Node ≥ 20 with no dependencies: a launcher for `scripts/hub-core.mjs`, the core bundled from `src/` (`src/plugin-runner.ts` and `src/cli.ts`). `template/` is the page template `canon new` and `canon init` use in a repository without its own `docs/crafthall/canon/_template/`.
+
+## Plugin name (host plugins)
+
+A host plugin that bundles `scripts/hub.mjs` and `scripts/hub-core.mjs` unchanged (Crafthall HQ) passes its own name at run time, so the check names its commands, not these:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/hub.mjs" --plugin-name crafthall-hq check $ARGUMENTS   # flag: first, before the command
+CANON_PLUGIN_NAME=crafthall-hq node "${CLAUDE_PLUGIN_ROOT}/scripts/hub.mjs" check …        # or the environment (the flag wins)
+```
+
+With a name other than `crafthall-canon`, the check's label is `<name> canon-check` (`crafthall-hq canon-check – OK, …`), its usage line names `/<name>:canon-check` and the "no hub" hint `/<name>:project-init`; the `--json` report, the exit codes and the other commands (`new`, `init`) do not change. The name must be lowercase kebab-case (else exit 2). Without the flag and the variable – or with `crafthall-canon` – the output is the same as before, byte for byte (`tests/plugin.test.ts`). Prefer the flag in a command's `!` line: `allowed-tools: Bash(node:*)` matches it, an environment prefix does not.
+
+A command whose `!` line ends with `; echo …` (like `commands/check.md`) lists `Bash(echo:*)` in `allowed-tools`, else Claude Code asks for approval and `claude -p` refuses it; the test holds every command to that.
 
 ## Source and build
 

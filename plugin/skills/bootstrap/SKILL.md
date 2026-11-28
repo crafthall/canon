@@ -1,15 +1,27 @@
 ---
 name: bootstrap
-description: Draft a product hub for a repository that has code but no product description – read the code, README, docs, tests and git history, then write the hub folder (overview, value proposition, business plan, feature catalog with one page per feature, architecture pages, decision records) where every factual sentence cites a source file or commit or is marked (hypothesis), every page is a draft, and a "Confirm these" list tells the person what to check. Use when someone asks to bootstrap, draft, reverse-engineer or "write the current state" of a product hub from an existing repository.
+description: Draft a product hub from an existing repository, every claim sourced or marked as a hypothesis – use only when the user asks to bootstrap or draft a hub, never on your own.
 ---
 
 # Bootstrap a product hub from a repository
+
+**Only when the user asks** – to bootstrap, draft, reverse-engineer or "write the current state" of a product hub from an existing repository (or when the skill `project-init`, which the user started, says the bootstrap is `pending`). Never start it on your own.
 
 You write the **first draft** of a product's hub from what the repository shows. A person confirms it afterwards. Your value is three things: the hub layout, a source for every claim, and an honest list of what you could not know. A fluent page with an invented fact is worse than a short page with a hypothesis.
 
 Inputs you get: the product id (`<id>`), today's date, the repository (working directory). History is either `git log` (if you can run commands) or a text file with one commit per line (`<sha> <date> <subject>`, often `git-log.txt` at the root). Output: the folder `docs/crafthall/canon/<id>/` (or the hub folder the person names), nothing else. Never edit files outside that folder.
 
-The page formats, front matter and headings are in [reference/pages.md](reference/pages.md). Read it before you write.
+The essential page formats are below; they are enough to write a hub that passes the check. [reference/pages.md](reference/pages.md) next to this file has full examples of each page – read it if you can open it, and go on without it if you cannot (it is outside the working directory, so a session may refuse the read).
+
+## Page formats (essentials)
+
+- **Front matter on every page**, all four keys: `product: <id>`, `page: <key>`, `status: draft`, `updated: <today YYYY-MM-DD>`. Plain one-line values; quote a value that holds `: ` or ` #`.
+  - Hub `README.md`: `page: hub`, `status:` the stage (usually `validation`), plus `name: <Name>`, `app: apps/<primary app>` (or `none yet`) and `draft: true`. Sections: `## Status`, `## Pages` (links to the pages you wrote), `## Product metrics`, `## Confirm these`, `## Not read`, `## Changelog` – the last three only here.
+  - Feature page `business-product/features/<slug>.md`: `page: feature`, `status:` the feature status, plus `feature: <slug>`, `summary: <one plain sentence>` and `draft: true`. Sections: What it does (user's view) · How it works · Status evidence · Limits and edge cases (leave out when nothing shows).
+  - Catalog `business-product/features/README.md` (`page: feature-catalog`): `## Features` with one table row per feature page, `| <Title> | <status> | [<slug>](<slug>.md) |`; the row's status equals the page's.
+  - Decision record `architecture-engineering/decisions/NNNN-<slug>.md`: `page: adr`, `status: proposed`, plus `adr: <N>`, `title`, `date`. Sections: Context · Decision · Consequences. Index `decisions/README.md` (`page: decisions`): a table with each ADR cell a link `[0001](0001-<slug>.md)`.
+- **Other pages** – `page:` key, then sections: `business-product/overview.md` `overview` (What it is · Who it is for · How a user uses it); `value-proposition.md` `value-proposition` (Customer · Problem · Value · Alternatives); `business-plan.md` `business-plan` (Executive summary · Revenue model · Costs · Assumptions to confirm); `monetization.md` `monetization` (Offer · Pricing · Free and paid entitlements); `roadmap.md` `roadmap` (Releases · Gates); `architecture-engineering/overview.md` `architecture-overview` (Runtime paths · Environments); `components-and-data-flows.md` `components-and-data-flows` (Components · Data flows · Data, privacy and security); `technology-stack.md` `technology-stack` (Stack table: Layer, Technology, Why, Source); `technical/testing.md` `testing` (Test layers · How to run).
+- Each page starts with `# <Name> – <page title>`. File names are fixed and lowercase kebab-case; a file not named here fails the check. Use only these section names, so no topic appears on two pages.
 
 ## The one rule: source or hypothesis, sentence by sentence
 
@@ -63,7 +75,7 @@ Write down every capability a user or an operator can **name and use**, with its
 ### 3. Choose the stage
 Set the hub README `status` to the earliest stage whose **required** pages you can draft from sources – usually `validation` (needs overview, value proposition and product metrics). Do **not** claim `building` or `live` just because code exists: those stages require a business plan with a scenario model that a person must provide. Write the stage the code suggests (for example "the code is past an MVP") as a hypothesis in the README and in "Confirm these".
 
-### 4. Write the pages (formats in reference/pages.md)
+### 4. Write the pages (formats above)
 Write, in this order:
 1. `business-product/features/<slug>.md` – one per inventory item, then `business-product/features/README.md` (the catalog, one row per page).
 2. `business-product/overview.md`, `business-product/value-proposition.md`.

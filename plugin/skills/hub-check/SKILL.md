@@ -1,9 +1,11 @@
 ---
 name: hub-check
-description: Check a Crafthall Canon (docs/crafthall/canon/<id>/) for consistency – run the mechanical canon check (structure, lifecycle pages, links, feature catalog, decision index, app tags, one topic per page, plus each product's missing, stale and inconsistent findings), then read the hub pages together and report contradictions and stale facts (roadmap vs decisions, built features vs code, overview vs value proposition, changelog vs recent commits). Use before handing over any change to a product, before a release, and whenever someone asks whether a product's docs are consistent or up to date.
+description: Check a Crafthall Canon hub for consistency (the canon check, then a read of the pages against each other and the code) – use when someone asks to check a hub or whether its docs are current.
 ---
 
 # Canon check (consistency)
+
+Use it when someone asks to check a hub (`docs/crafthall/canon/<id>/`) or whether a product's docs are consistent or up to date; it is also the check to run before a release. It runs the mechanical canon check (structure, lifecycle pages, links, feature catalog, decision index, app tags, one topic per page, plus each product's missing, stale and inconsistent findings), then reads the hub pages together and reports contradictions and stale facts (roadmap vs decisions, built features vs code, overview vs value proposition, changelog vs recent commits).
 
 A hub that is complete but contradicts itself – a gate marked open that was closed, a feature `built` with no code, a price on two pages that disagree – is worse than a missing page, because it looks trustworthy. The command catches what is mechanical; you catch what needs reading.
 
@@ -16,7 +18,7 @@ Run the hub check and read its output:
 - from the Claude Code plugin `crafthall-canon`: `node "${CLAUDE_PLUGIN_ROOT}/scripts/hub.mjs" check <id>` (or `--all`); the user can run the same as `/crafthall-canon:check`;
 - in a repository with the package: `canon check <id>|--all` (add `--json` for the full report); a repository may wrap it in its own script – use the wrapper when its agent rules say so.
 
-Exit 0 = no problem, 1 = problems (each fails), 2 = usage error, 3 = internal error. Fix every problem before §2, and never weaken the check to make it pass. Findings (`missing`, `stale`, `inconsistent`) do not fail the check; drafts stay findings until a person confirms the page.
+Exit 0 = no problem, 1 = problems (each fails), 2 = usage error, 3 = internal error. A line `Upkeep is paused (upkeep: paused in …)` means the hub's upkeep is paused: still check and report, but do not fix stale pages in §3 – list them under "Left for a person". Fix every problem before §2, and never weaken the check to make it pass. Findings (`missing`, `stale`, `inconsistent`) do not fail the check; drafts stay findings until a person confirms the page.
 
 ## 2. Semantic read
 

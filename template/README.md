@@ -13,7 +13,7 @@ updated: YYYY-MM-DD
 
 > One-line pitch.
 
-Everything that describes <Name> lives in this folder, one topic per file. Rules, layout and the lifecycle matrix: the Crafthall Canon framework (`@crafthall/canon`). Update the affected page and the changelog below in the same PR as any change.
+Everything that describes <Name> lives in this folder, one topic per file. Rules, layout and the lifecycle matrix: the Crafthall Canon framework (`@crafthall/canon`). Update the affected page and the changelog below in the same PR as any change. To pause that upkeep for every product and keep the pages, set `upkeep: paused` in the front matter of the hub folder's own README.md (`docs/crafthall/canon/README.md`).
 
 ## Status
 

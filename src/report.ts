@@ -5,9 +5,9 @@
  * HUB_REPORT_SCHEMA_VERSION on any breaking change (a removed or renamed field, a changed type); adding an optional
  * field is not breaking. Pure: reads through a `HubSource`.
  */
-import { checkHub, type CheckProblem } from './check.ts';
+import { checkHub, hubUpkeep, type CheckProblem } from './check.ts';
 import { parseDoc, splitSections } from './front-matter.ts';
-import { completeness, type Health, resolveHubDir } from './model.ts';
+import { completeness, type Health, resolveHubDir, type Upkeep } from './model.ts';
 import { loadProductDocs, type Finding, type PlanInput, type Product } from './readers.ts';
 import { joinPath, type HubSource } from './source.ts';
 
@@ -42,6 +42,12 @@ export interface HubReport {
   hubDir: string;
   /** `all` or the product folder id the check was scoped to. */
   scope: string;
+  /**
+   * Upkeep of the hub folder: `paused` when `<hubDir>/README.md` says `upkeep: paused` in its front matter (pages are
+   * checked but agents do not keep them current), else `active`. Added after 0.4.0 (schemaVersion 1, additive): a report
+   * without it means `active`.
+   */
+  upkeep: Upkeep;
   /** True when the structure check found no problem (exit code 0). */
   ok: boolean;
   counts: { products: number; problems: number; findings: number };
@@ -125,6 +131,7 @@ export function hubReport(source: HubSource, { hubDir = resolveHubDir((p) => sou
     tool: 'hub',
     hubDir,
     scope: only || 'all',
+    upkeep: hubUpkeep(source, hubDir).upkeep,
     ok: problems.length === 0,
     counts: { products: picked.length, problems: problems.length, findings: picked.reduce((n, p) => n + p.findings.length, 0) },
     problems,

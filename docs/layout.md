@@ -14,6 +14,22 @@ mkdir -p docs/crafthall && git mv docs/product-hub docs/crafthall/canon
 
 A link from a hub README to an app climbs one more level after the move (`../../../../apps/<app>/` instead of `../../../apps/<app>/`); `canon check` reports every link the move broke. `--hub-dir <dir>` still picks any other folder.
 
+## The hub folder's README: `upkeep`
+
+`docs/crafthall/canon/README.md` (in the legacy folder `docs/product-hub/README.md`) is the hub folder's own page; besides it the folder holds only product folders. Its front matter key `upkeep` says whether agents keep the pages current:
+
+```markdown
+---
+upkeep: active      # default: agents update the hub pages in every change (skill everything-as-code)
+---
+```
+
+- `upkeep: paused` pauses the upkeep and keeps every page: `canon check` still checks them, prints `Upkeep is paused (upkeep: paused in docs/crafthall/canon/README.md) – pages are checked but not kept current.` after its verdict and reports `"upkeep": "paused"` in `--json`; the skill `everything-as-code` only says, in one line, that upkeep is paused and how to resume. Set `upkeep: active` (or remove the key) to resume.
+- No README, no front matter or no key means `active`. Any other value is a structure problem (rule `front-matter`).
+- `canon new` and `canon init` write a minimal README with `upkeep: active` when the folder has none; an existing one is never changed.
+
+## One product folder
+
 ```
 docs/crafthall/canon/<id>/
   README.md                         # hub index: status (= stage), apps, links to every page, metrics, changelog
