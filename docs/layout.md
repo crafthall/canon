@@ -46,6 +46,7 @@ docs/crafthall/canon/<id>/
     brand.md                        # name, logo, palette, type, voice
     roadmap.md                      # releases in order + every gate in one table
     experiments.md                  # optional: hypotheses with metric, go/kill, owner, revisit-by, result
+    use-cases.md                    # optional: what a user can do, one stable id per use case, linked to features
     releases/<release>.md           # the plan of one release
     features/
       README.md                     # feature catalog: one row per feature page
@@ -81,6 +82,7 @@ docs/crafthall/canon/<id>/
 - **Optional pages** (`competitive-index.md`, `competition-landscape.md`, `experiments.md`) are allowed at every stage and never required by their name alone. `competitive-index.md` is the scored comparison the hub view shows next to the value proposition; `competition-landscape.md` is an appendix of the business plan (who competes and where the product stands; `canon new --plan` moves it from the plan folder along with the plan) – the check accepts it, the hub view does not render it as a card, and it is never read as the competitive index.
 - **Pages appear when the stage requires them** ([lifecycle](lifecycle.md)) – no empty placeholders. The hub README lists the missing ones as "not due yet".
 - **A feature** is something a user can do or see, or a capability other features depend on. Group tiny items; no page per button.
+- **Use cases** (optional page `business-product/use-cases.md`) are the outcomes a user would name, one `## <ID> · <title>` section each (for example `UC-HQ-01`), with Status (`current | planned | deferred | retired`), Actor, Goal, Acceptance, Source, Features and Verified by. Once the page exists, every `building`, `built` or `partial` feature page names its use cases in the front matter (`use-cases: [UC-HQ-01]`, or `use-cases: []` for a supporting capability), and the Features line of each use case links exactly those pages. `canon check` reports any disagreement (rule `use-case`), so the list changes in the same pull request as the features. A `current` use case needs a feature and a Verified by line; ids are never reused (`retired` keeps the section).
 - **Global rules stay global.** The workflow pages hold only product-specific additions and link to the shared rules.
 
 ## App tags

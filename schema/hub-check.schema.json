@@ -91,7 +91,8 @@
               "tagged-without-hub",
               "reserved-id",
               "hub-folder",
-              "package-json"
+              "package-json",
+              "use-case"
             ]
           },
           "file": {

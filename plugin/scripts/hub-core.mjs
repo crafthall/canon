@@ -712,6 +712,78 @@ function loadProductDocs(source, { hubDir = resolveHubDir((p) => source.isDir(p)
   return { products, errors };
 }
 
+// src/use-cases.ts
+var USE_CASE_STATUSES = ["current", "planned", "deferred", "retired"];
+var USE_CASE_ID = /^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-\d{2,}$/;
+var FEATURE_STATUSES_WITH_USE_CASES = ["building", "built", "partial"];
+function readUseCases(text) {
+  const out = [];
+  let current = null;
+  let fence = false;
+  String(text ?? "").split(/\r?\n/).forEach((line, i) => {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    if (fence) return;
+    const h = /^##\s+([A-Z][A-Z0-9-]*\d)\s*[·\-–—:]\s+(.+?)\s*$/.exec(line);
+    if (/^##\s/.test(line)) {
+      current = h && USE_CASE_ID.test(h[1]) ? { id: h[1], title: h[2], status: "", fields: {}, features: [], line: i + 1 } : null;
+      if (current) out.push(current);
+      return;
+    }
+    if (!current) return;
+    const f = /^\s*[-*]\s+\*\*([^*:]+):?\*\*:?\s*(.*)$/.exec(line);
+    if (!f) return;
+    const label = f[1].trim().toLowerCase();
+    const value = f[2].trim();
+    current.fields[label] = value;
+    if (label === "status") current.status = value.replace(/[`*_]/g, "").split(/\s/)[0]?.toLowerCase() ?? "";
+    if (label === "features") current.features = [...value.matchAll(/\]\((?:\.\/)?features\/([a-z0-9-]+)\.md(?:#[^)]*)?\)/g)].map((m) => m[1]);
+  });
+  return out;
+}
+function featureUseCases(raw) {
+  if (raw == null) return null;
+  return raw.replace(/^\[|\]$/g, "").split(",").map((s) => s.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean);
+}
+var PAGE = "business-product/use-cases.md";
+function useCaseProblems(useCases, features) {
+  const problems = [];
+  const add = (file, message) => problems.push({ file, message });
+  const byId = /* @__PURE__ */ new Map();
+  for (const uc of useCases) {
+    if (byId.has(uc.id)) add(PAGE, `${uc.id} is defined twice (lines ${byId.get(uc.id)?.line} and ${uc.line}) \u2013 an id is never reused`);
+    else byId.set(uc.id, uc);
+    if (!USE_CASE_STATUSES.includes(uc.status)) add(PAGE, `${uc.id}: status "${uc.status || "none"}" \u2013 use one of ${USE_CASE_STATUSES.join(", ")}`);
+  }
+  const named = /* @__PURE__ */ new Map();
+  for (const f of features) {
+    const file = `business-product/features/${f.slug}.md`;
+    if (f.useCases == null) {
+      if (f.status && FEATURE_STATUSES_WITH_USE_CASES.includes(f.status)) add(file, `feature "${f.status}" names no use case \u2013 add \`use-cases: [<id>]\` (ids in ${PAGE}), or \`use-cases: []\` for a supporting capability`);
+      continue;
+    }
+    for (const id of f.useCases) {
+      const uc = byId.get(id);
+      if (!uc) add(file, `use case ${id} is not in ${PAGE}`);
+      else if (uc.status === "retired" && f.status !== "removed") add(file, `use case ${id} is retired \u2013 name the use case that replaced it`);
+      if (!named.has(id)) named.set(id, /* @__PURE__ */ new Set());
+      named.get(id)?.add(f.slug);
+    }
+  }
+  for (const uc of byId.values()) {
+    const fromFeatures = named.get(uc.id) ?? /* @__PURE__ */ new Set();
+    const listed = new Set(uc.features);
+    const missing = [...fromFeatures].filter((s) => !listed.has(s)).sort();
+    const extra = [...listed].filter((s) => !fromFeatures.has(s)).sort();
+    if (missing.length) add(PAGE, `${uc.id}: features name it but its Features line does not link them: ${missing.join(", ")}`);
+    if (extra.length) add(PAGE, `${uc.id}: Features line links ${extra.join(", ")}, whose front matter does not name ${uc.id}`);
+    if (uc.status === "current") {
+      if (!listed.size && !fromFeatures.size) add(PAGE, `${uc.id}: current use case without a feature`);
+      if (!(uc.fields["verified by"] ?? "").trim()) add(PAGE, `${uc.id}: current use case without a "Verified by" line (the test that shows a user can do it)`);
+    }
+  }
+  return problems;
+}
+
 // src/check.ts
 var FRONT_KEYS = FRONT_MATTER_KEYS;
 var KEBAB = "[a-z0-9]+(?:-[a-z0-9]+)*";
@@ -732,6 +804,7 @@ var LAYOUT = {
     "business-product/experiments.md",
     "business-product/features/README.md",
     "business-product/features/candidates.md",
+    "business-product/use-cases.md",
     "architecture-engineering/overview.md",
     "architecture-engineering/components-and-data-flows.md",
     "architecture-engineering/technology-stack.md",
@@ -872,6 +945,14 @@ function checkConsistency(id, files, { read, appTags, base = `${HUB_DIR}/${id}` 
     if (catalog && !listed.has(slug)) add("catalog", `${base}/${f}`, `${base}/${f}: not in the feature catalog (business-product/features/README.md)`);
   }
   for (const slug of listed) if (!has(`business-product/features/${slug}.md`)) add("catalog", `${base}/business-product/features/README.md`, `${base}/business-product/features/README.md: catalog row links ${slug}.md, which does not exist`);
+  if (has("business-product/use-cases.md")) {
+    const useCases = readUseCases(read("business-product/use-cases.md"));
+    const featureList = features.map((f) => {
+      const meta2 = frontKeys(read(f)) || {};
+      return { slug: f.split("/").pop().replace(/\.md$/, ""), status: meta2.status, useCases: featureUseCases(meta2["use-cases"]) };
+    });
+    for (const p of useCaseProblems(useCases, featureList)) add("use-case", `${base}/${p.file}`, `${base}/${p.file}: ${p.message}`);
+  }
   const index = has("architecture-engineering/decisions/README.md") ? read("architecture-engineering/decisions/README.md") : null;
   for (const f of [...files].filter((p) => /^architecture-engineering\/decisions\/\d{4}-[^/]+\.md$/.test(p))) {
     const name = f.split("/").pop();

@@ -2,6 +2,7 @@
 product: acme-orbit
 page: feature
 status: built
+use-cases: [UC-AL-01]
 updated: 2026-02-10
 ---
 
