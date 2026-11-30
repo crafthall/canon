@@ -1,7 +1,7 @@
 // Contract test on the shared fixture hubs (ADR-0002, see CONTRIBUTING.md "Design records"). For every fixture under tests/fixtures/hubs/,
 // the core (hubReport over nodeSource) and the CLI (`canon check --all --json --root <fixture>`, a separate Node process)
 // must give exactly the checked-in expectation, and every report must follow schema/hub-check.schema.json. The plugin
-// and the HQ module run the same comparison through tests/fixtures/index.ts.
+// and the Crafthall module run the same comparison through tests/fixtures/index.ts.
 // Coverage: `drifted` holds every structure rule (CHECK_RULES) and every health check (HEALTH_CHECKS) exactly once, and
 // the fixtures together reach every finding branch of src/readers.ts but one documented exclusion – a new rule, check
 // or branch without a fixture fails here.

@@ -4,12 +4,12 @@
  *   canon new <id> [--stage idea|validation|building|live] [--name "<Name>"] [--pitch "<one line>"] [--team <id>]
  *               [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]
  *   canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]
- *   canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]   (*               src/init.ts: canon new → bootstrap note → agent rules → Crafthall HQ check offline → Optimize → summary)
+ *   canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]   (*               src/init.ts: canon new → bootstrap note → agent rules → Crafthall agents check offline → Optimize → summary)
  * Exit codes: 0 = OK (created, or no problem), 1 = refused or problems found, 2 = usage error, 3 = internal error
  * (an exception the command did not expect – a bug or an unreadable file; one line on stderr, no report on stdout, so
  * it never reads as "problems found"). A project package.json that is not JSON is a problem (rule package-json), not 3.
  * `--json` prints the report of report.ts (schemaVersion, problems, hub model) – the contract for the plugin and the
- * HQ module; its schema is schema/hub-check.schema.json. A host (Spark's npm scripts) calls `runNew` / `runCheck`
+ * Crafthall module; its schema is schema/hub-check.schema.json. A host (Spark's npm scripts) calls `runNew` / `runCheck`
  * with its own labels and host-only options; the command line itself has none of them. `--today` (default: the real
  * date, UTC) is the date the experiments overdue rule compares `revisit-by` with – the core itself has no clock.
  */
@@ -205,7 +205,7 @@ export interface InitHostOptions extends NewHostOptions {
   /** Bootstrap scope (default `repo`); `apps` = only the `--app` folders count as content. */
   bootstrap?: InitOptions['bootstrap'];
   bootstrapHint?: string;
-  /** HQ file used when `--hq` is not given (a host's own copy); default: find the plugin or PATH. */
+  /** Crafthall file used when `--hq` is not given (a host's own copy); default: find the plugin or PATH. */
   hq?: string | null;
   hqCommand?: string;
   /** Ports a test or host replaces (default: the Node ones). */

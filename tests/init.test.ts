@@ -1,7 +1,7 @@
-// `canon init` (feature crafthall-project-init): the step order, every "not available" path (HQ missing, HQ found
-// no team, HQ failed, Optimize missing), the refusal on an existing hub (nothing written, nothing run), the summary and
+// `canon init` (feature crafthall-project-init): the step order, every "not available" path (Crafthall missing, Crafthall found
+// no team, Crafthall failed, Optimize missing), the refusal on an existing hub (nothing written, nothing run), the summary and
 // the README record, the agent-rules snippet (create / append / already present – never rewritten), the content rule
-// of the bootstrap, HQ's answer parsing and its offline environment, and how HQ is found. All ports are fakes: no
+// of the bootstrap, Crafthall's answer parsing and its offline environment, and how Crafthall is found. All ports are fakes: no
 // process, no model, no network.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -75,7 +75,7 @@ function harness(o: { scaffoldCode?: number; files?: string[]; hq?: HqOutcome; o
 const run = (h: ReturnType<typeof harness>, o: Partial<InitOptions> = {}) => initProject(h.ports, { today: TODAY, ...o });
 
 describe('canon init – step order', () => {
-  it('runs scaffold → bootstrap → agent rules → HQ → Optimize → summary, in that order', () => {
+  it('runs scaffold → bootstrap → agent rules → Crafthall → Optimize → summary, in that order', () => {
     const h = harness();
     const s = run(h);
     expect(s.steps.map((x) => x.id)).toEqual([...INIT_STEPS]);
@@ -84,7 +84,7 @@ describe('canon init – step order', () => {
     expect(s.steps.map((x) => x.status)).toEqual(['done', 'skipped', 'done', 'done', 'skipped', 'done']);
   });
 
-  it('the agent rules are written before HQ runs, so HQ reads them; the record is written after Optimize', () => {
+  it('the agent rules are written before Crafthall runs, so Crafthall reads them; the record is written after Optimize', () => {
     const h = harness();
     run(h);
     expect(h.calls.indexOf('write CLAUDE.md')).toBeLessThan(h.calls.indexOf('hq'));
@@ -93,26 +93,26 @@ describe('canon init – step order', () => {
 });
 
 describe('canon init – not available paths', () => {
-  it('HQ not installed → skipped with its message, recorded as not run, the person is told how to check later', () => {
-    const h = harness({ hq: { kind: 'missing', message: 'Crafthall HQ is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)' } });
+  it('Crafthall not installed → skipped with its message, recorded as not run, the person is told how to check later', () => {
+    const h = harness({ hq: { kind: 'missing', message: 'Crafthall is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)' } });
     const s = run(h, { hqCommand: '/crafthall:open' });
     const step = s.steps.find((x) => x.id === 'hq-check');
-    expect(step).toEqual({ id: 'hq-check', status: 'skipped', message: 'Crafthall HQ is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)' });
+    expect(step).toEqual({ id: 'hq-check', status: 'skipped', message: 'Crafthall is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)' });
     expect(s.ok).toBe(true);
     expect(s.hq).toBeNull();
-    expect(h.repo['docs/crafthall/canon/demo/README.md']).toMatch(/^\| Crafthall HQ team check \| not run – Crafthall HQ is not installed .*\(2026-11-27\) \|$/m);
-    expect(s.confirm).toContain('Check the agent team with Crafthall HQ once it is installed (/crafthall:open).');
+    expect(h.repo['docs/crafthall/canon/demo/README.md']).toMatch(/^\| Crafthall agents check \| not run – Crafthall is not installed .*\(2026-11-27\) \|$/m);
+    expect(s.confirm).toContain('Check the agent team with Crafthall once it is installed (/crafthall:open).');
   });
 
-  it('HQ found no agent team (exit 3) → skipped; HQ failed → failed step, nothing recorded as a verdict, init still OK', () => {
-    const none = run(harness({ hq: { kind: 'nothing-checked', message: 'Crafthall HQ: no agent team found in demo.' } }));
-    expect(none.steps[3]).toMatchObject({ status: 'skipped', message: 'Crafthall HQ: no agent team found in demo.' });
+  it('Crafthall found no agent team (exit 3) → skipped; Crafthall failed → failed step, nothing recorded as a verdict, init still OK', () => {
+    const none = run(harness({ hq: { kind: 'nothing-checked', message: 'Crafthall: no agent team found in demo.' } }));
+    expect(none.steps[3]).toMatchObject({ status: 'skipped', message: 'Crafthall: no agent team found in demo.' });
     expect(none.confirm.some((c) => c.startsWith('Add the agent team'))).toBe(true);
-    const h = harness({ hq: { kind: 'failed', message: 'Crafthall HQ did not run offline' } });
+    const h = harness({ hq: { kind: 'failed', message: 'Crafthall did not run offline' } });
     const failed = run(h);
-    expect(failed.steps[3]).toMatchObject({ status: 'failed', message: 'Crafthall HQ did not run offline; nothing recorded' });
+    expect(failed.steps[3]).toMatchObject({ status: 'failed', message: 'Crafthall did not run offline; nothing recorded' });
     expect(failed.ok).toBe(true);
-    expect(h.repo['docs/crafthall/canon/demo/README.md']).toMatch(/\| Crafthall HQ team check \| not run – failed: Crafthall HQ did not run offline/);
+    expect(h.repo['docs/crafthall/canon/demo/README.md']).toMatch(/\| Crafthall agents check \| not run – failed: Crafthall did not run offline/);
   });
 
   it('Optimize missing → skipped with its note; a recorded baseline → done', () => {
@@ -126,7 +126,7 @@ describe('canon init – not available paths', () => {
 });
 
 describe('canon init – an existing hub', () => {
-  it('refuses: nothing is written, HQ and Optimize never run, every later step is not-run, exit 1', () => {
+  it('refuses: nothing is written, Crafthall and Optimize never run, every later step is not-run, exit 1', () => {
     const h = harness({ scaffoldCode: 1, repo: { 'docs/crafthall/canon/demo/README.md': 'mine', 'CLAUDE.md': 'rules' } });
     const s = run(h);
     expect(h.calls).toEqual(['scaffold']);
@@ -145,16 +145,16 @@ describe('canon init – an existing hub', () => {
 });
 
 describe('canon init – summary', () => {
-  it('records the HQ verdict in the README Status table and Changelog, and lists the hints and what to confirm', () => {
+  it('records the Crafthall verdict in the README Status table and Changelog, and lists the hints and what to confirm', () => {
     const hq: HqOutcome = { ...CHECKED, exitCode: 1, verdict: 'Things to improve – 2 hints | 1 minor', hints: ['One-way handoff – .claude/agents/a.md:4'] };
     const h = harness({ hq });
     const s = run(h);
     const readme = h.repo['docs/crafthall/canon/demo/README.md'];
-    expect(readme).toContain('| Team | none yet |\n| Crafthall HQ team check | Things to improve – 2 hints \\| 1 minor – 2026-11-27, Crafthall HQ 0.1.0, rules abc123 |\n\n## Pages');
-    expect(readme).toContain('## Changelog\n\n- 2026-11-27 – Started as a Crafthall project (`canon init`): Crafthall HQ team check found things to improve (offline); Optimize baseline skipped (no offline baseline yet).\n- 2026-11-27 – Product folder created');
+    expect(readme).toContain('| Team | none yet |\n| Crafthall agents check | Things to improve – 2 hints \\| 1 minor – 2026-11-27, Crafthall 0.1.0, rules abc123 |\n\n## Pages');
+    expect(readme).toContain('## Changelog\n\n- 2026-11-27 – Started as a Crafthall project (`canon init`): Crafthall agents check found things to improve (offline); Optimize baseline skipped (no offline baseline yet).\n- 2026-11-27 – Product folder created');
     expect(s.hq).toEqual(hq);
     expect(s.steps[3].lines).toEqual(['One-way handoff – .claude/agents/a.md:4']);
-    expect(s.confirm).toEqual(['Read the agent rules in CLAUDE.md and commit them with the hub.', 'Fix or record the Crafthall HQ hints above (re-run: crafthall).', 'Write the draft pages and set status: current once confirmed (1 page(s) in docs/crafthall/canon/demo/).']);
+    expect(s.confirm).toEqual(['Read the agent rules in CLAUDE.md and commit them with the hub.', 'Fix or record the Crafthall hints above (re-run: crafthall).', 'Write the draft pages and set status: current once confirmed (1 page(s) in docs/crafthall/canon/demo/).']);
     expect(s.hub).toEqual({ problems: [], completeness: 0, findings: ['Overview is a draft.'] });
     const text = formatInitSummary(s);
     expect(text.split('\n')[0]).toBe('canon init – Demo (demo):');
@@ -163,7 +163,7 @@ describe('canon init – summary', () => {
     expect(text).toMatch(/canon init – OK\.$/);
   });
 
-  it('a dry run writes nothing and runs neither HQ nor Optimize', () => {
+  it('a dry run writes nothing and runs neither Crafthall nor Optimize', () => {
     const h = harness();
     const s = run(h, { dryRun: true });
     expect(h.calls).toEqual(['scaffold', 'files', 'source']);
@@ -246,13 +246,21 @@ describe('agent-rules snippet', () => {
 });
 
 describe('README record', () => {
-  it('replaces an older HQ row instead of adding a second one; changelog newest first', () => {
+  it('replaces an older Crafthall row instead of adding a second one; changelog newest first', () => {
     const once = recordInReadme(README, hqStatusRow(CHECKED, '2026-11-27'), '- a');
     const twice = recordInReadme(once, hqStatusRow({ kind: 'missing', message: 'gone' }, '2026-11-28'), '- b');
-    expect(twice.match(/^\| Crafthall HQ team check \|/gm)).toHaveLength(1);
-    expect(twice).toContain('| Crafthall HQ team check | not run – gone (2026-11-28) |');
+    expect(twice.match(/^\| Crafthall agents check \|/gm)).toHaveLength(1);
+    expect(twice).toContain('| Crafthall agents check | not run – gone (2026-11-28) |');
     expect(twice).toMatch(/## Changelog\n\n- b\n- a\n- 2026-11-27 – Product folder created/);
     expect(() => recordInReadme('# x\n', 'r', 'l')).toThrow(/no "## Status"/);
+  });
+
+  it('replaces the row recorded under the old name (Crafthall HQ team check) instead of adding a second one', () => {
+    const legacy = recordInReadme(README, hqStatusRow(CHECKED, '2026-11-27'), '- a').replace('| Crafthall agents check |', '| Crafthall HQ team check |');
+    const renamed = recordInReadme(legacy, hqStatusRow({ kind: 'missing', message: 'gone' }, '2026-11-28'), '- b');
+    expect(renamed).not.toContain('Crafthall HQ team check');
+    expect(renamed.match(/^\| Crafthall agents check \|/gm)).toHaveLength(1);
+    expect(renamed).toContain('| Crafthall agents check | not run – gone (2026-11-28) |');
   });
 
   it('property: a verdict with any characters stays one table cell (no stray pipe or line break)', () => {
@@ -265,13 +273,13 @@ describe('README record', () => {
     );
   });
 
-  it('changelog line names the HQ outcome and the Optimize step', () => {
-    expect(initChangelogLine(CHECKED, { kind: 'missing', note: 'n' }, TODAY)).toBe('- 2026-11-27 – Started as a Crafthall project (`canon init`): Crafthall HQ team check OK (offline); Optimize baseline skipped (no offline baseline yet).');
-    expect(initChangelogLine({ kind: 'missing', message: 'm' }, { kind: 'recorded', message: 'r' }, TODAY)).toBe('- 2026-11-27 – Started as a Crafthall project (`canon init`): Crafthall HQ team check not run (see Status); Optimize baseline recorded.');
+  it('changelog line names the Crafthall outcome and the Optimize step', () => {
+    expect(initChangelogLine(CHECKED, { kind: 'missing', note: 'n' }, TODAY)).toBe('- 2026-11-27 – Started as a Crafthall project (`canon init`): Crafthall agents check OK (offline); Optimize baseline skipped (no offline baseline yet).');
+    expect(initChangelogLine({ kind: 'missing', message: 'm' }, { kind: 'recorded', message: 'r' }, TODAY)).toBe('- 2026-11-27 – Started as a Crafthall project (`canon init`): Crafthall agents check not run (see Status); Optimize baseline recorded.');
   });
 });
 
-describe('HQ runner (pure parts)', () => {
+describe('Crafthall runner (pure parts)', () => {
   const json = (o: object) => JSON.stringify(o);
   it('reads the --json answer: verdict, version, rules build, top hints with file:line', () => {
     const out = json({ verdict: 'OK – fine (checked on this machine, nothing sent)', exitCode: 0, offline: true, scope: { hqVersion: '0.1.0+x', agents: 3 }, result: { rulesBuild: 'r1', quality: { findings: [{ title: 'No boundaries', evidence: [{ file: '.claude/agents/a.md', line: 1 }] }, { title: 'Bare' }] } } });
@@ -279,14 +287,14 @@ describe('HQ runner (pure parts)', () => {
     expect(hqOutcome(1, out, '')).toMatchObject({ kind: 'checked', exitCode: 1 });
   });
 
-  it('exit 3 = nothing checked (first line of HQ output); not offline, no JSON, no verdict or another exit code = failed', () => {
-    expect(hqOutcome(3, '', '\nCrafthall HQ: no agent team found in x. Nothing was checked.\n')).toEqual({ kind: 'nothing-checked', message: 'Crafthall HQ: no agent team found in x. Nothing was checked.' });
+  it('exit 3 = nothing checked (first line of Crafthall output); not offline, no JSON, no verdict or another exit code = failed', () => {
+    expect(hqOutcome(3, '', '\nCrafthall: no agent team found in x. Nothing was checked.\n')).toEqual({ kind: 'nothing-checked', message: 'Crafthall: no agent team found in x. Nothing was checked.' });
     expect(hqOutcome(3, '', '').kind).toBe('nothing-checked');
-    expect(hqOutcome(0, json({ verdict: 'OK', offline: false }), '')).toEqual({ kind: 'failed', message: 'Crafthall HQ did not run offline' });
-    expect(hqOutcome(0, 'not json', '')).toEqual({ kind: 'failed', message: 'Crafthall HQ did not print a JSON result' });
-    expect(hqOutcome(0, json({ offline: true }), '')).toEqual({ kind: 'failed', message: 'Crafthall HQ printed no verdict' });
-    expect(hqOutcome(4, '', 'engine not available')).toEqual({ kind: 'failed', message: 'Crafthall HQ exited with 4: engine not available' });
-    expect(hqOutcome(null, '', '')).toEqual({ kind: 'failed', message: 'Crafthall HQ exited with a signal' });
+    expect(hqOutcome(0, json({ verdict: 'OK', offline: false }), '')).toEqual({ kind: 'failed', message: 'Crafthall did not run offline' });
+    expect(hqOutcome(0, 'not json', '')).toEqual({ kind: 'failed', message: 'Crafthall did not print a JSON result' });
+    expect(hqOutcome(0, json({ offline: true }), '')).toEqual({ kind: 'failed', message: 'Crafthall printed no verdict' });
+    expect(hqOutcome(4, '', 'engine not available')).toEqual({ kind: 'failed', message: 'Crafthall exited with 4: engine not available' });
+    expect(hqOutcome(null, '', '')).toEqual({ kind: 'failed', message: 'Crafthall exited with a signal' });
   });
 
   it('offline environment: every CRAFTHALL_* and CRAFTHALL_HQ_* setting removed, a fresh config folder under both names, the rest kept', () => {
@@ -340,10 +348,10 @@ describe('findHq', () => {
     expect(findHq({ flag: 'nope.mjs', cwd: d, env: {} })).toEqual({ missing: '--hq nope.mjs: no such file' });
     expect(findHq({ env: { CLAUDE_CONFIG_DIR: claude, PATH: pathDir } })).toEqual({ command: process.execPath, args: [join(plugin, 'bin/hq.mjs')], via: 'plugin', label: 'Claude Code plugin crafthall@local' });
     expect(findHq({ env: { CLAUDE_CONFIG_DIR: join(d, 'none'), PATH: pathDir } })).toEqual({ command: join(pathDir, 'crafthall'), args: [], via: 'path', label: join(pathDir, 'crafthall') });
-    expect(findHq({ env: { CLAUDE_CONFIG_DIR: join(d, 'none'), PATH: join(d, 'empty') } })).toEqual({ missing: 'Crafthall HQ is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)' });
+    expect(findHq({ env: { CLAUDE_CONFIG_DIR: join(d, 'none'), PATH: join(d, 'empty') } })).toEqual({ missing: 'Crafthall is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)' });
   });
 
-  it('an HQ from before the rename is still found: plugin crafthall-hq@…, crafthall-hq on PATH', () => {
+  it('a Crafthall from before the rename is still found: plugin crafthall-hq@…, crafthall-hq on PATH', () => {
     const d = temp();
     const plugin = join(d, 'old');
     mkdirSync(join(plugin, 'scripts'), { recursive: true });

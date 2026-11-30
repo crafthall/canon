@@ -1367,7 +1367,7 @@ function pluginScript(installPath) {
   }
   return null;
 }
-var HQ_MISSING = "Crafthall HQ is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)";
+var HQ_MISSING = "Crafthall is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)";
 var asCommand = (file) => /\.(m|c)?js$/.test(file) ? { command: process.execPath, args: [file] } : { command: file, args: [] };
 function findHq({ flag = null, env = process.env, cwd = process.cwd() } = {}) {
   if (flag) {
@@ -1405,16 +1405,16 @@ function offlineHqEnv(env, configDir) {
 }
 function hqOutcome(status, stdout, stderr) {
   const firstLine2 = (s) => s.split("\n").map((l) => l.trim()).find(Boolean) || "";
-  if (status === 3) return { kind: "nothing-checked", message: firstLine2(stderr) || firstLine2(stdout) || "Crafthall HQ found no Claude Code agent team (.claude/agents/*.md) \u2013 nothing checked" };
-  if (status !== 0 && status !== 1) return { kind: "failed", message: `Crafthall HQ exited with ${status ?? "a signal"}${firstLine2(stderr) ? `: ${firstLine2(stderr)}` : ""}` };
+  if (status === 3) return { kind: "nothing-checked", message: firstLine2(stderr) || firstLine2(stdout) || "Crafthall found no Claude Code agent team (.claude/agents/*.md) \u2013 nothing checked" };
+  if (status !== 0 && status !== 1) return { kind: "failed", message: `Crafthall exited with ${status ?? "a signal"}${firstLine2(stderr) ? `: ${firstLine2(stderr)}` : ""}` };
   let j;
   try {
     j = JSON.parse(stdout);
   } catch {
-    return { kind: "failed", message: "Crafthall HQ did not print a JSON result" };
+    return { kind: "failed", message: "Crafthall did not print a JSON result" };
   }
-  if (j.offline !== true) return { kind: "failed", message: "Crafthall HQ did not run offline" };
-  if (typeof j.verdict !== "string") return { kind: "failed", message: "Crafthall HQ printed no verdict" };
+  if (j.offline !== true) return { kind: "failed", message: "Crafthall did not run offline" };
+  if (typeof j.verdict !== "string") return { kind: "failed", message: "Crafthall printed no verdict" };
   const str2 = (v) => typeof v === "string" && v ? v : null;
   const hints = (j.result?.quality?.findings || []).slice(0, 5).map((f) => {
     const e = (f.evidence || [])[0];
@@ -1426,7 +1426,7 @@ function runHqOffline(root, loc, env = process.env) {
   const config = mkdtempSync(join(tmpdir(), "hub-init-hq-"));
   try {
     const r = spawnSync(loc.command, [...loc.args, root, "--json"], { cwd: root, env: offlineHqEnv(env, config), encoding: "utf8", timeout: HQ_TIMEOUT_MS, stdio: ["ignore", "pipe", "pipe"] });
-    if (r.error) return { kind: "failed", message: `could not start Crafthall HQ (${loc.label}): ${r.error.message}` };
+    if (r.error) return { kind: "failed", message: `could not start Crafthall (${loc.label}): ${r.error.message}` };
     return hqOutcome(r.status, r.stdout, r.stderr);
   } finally {
     rmSync(config, { recursive: true, force: true });
@@ -1535,13 +1535,13 @@ function contentFiles(files, { hubDir = HUB_DIR, apps = null } = {}) {
 var cell = (s) => s.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
 function hqStatusRow(hq, today) {
   if (hq.kind === "checked") {
-    const by = [hq.version && `Crafthall HQ ${hq.version}`, hq.rulesBuild && `rules ${hq.rulesBuild}`].filter(Boolean).join(", ");
-    return `| Crafthall HQ team check | ${cell(hq.verdict)} \u2013 ${today}${by ? `, ${cell(by)}` : ""} |`;
+    const by = [hq.version && `Crafthall ${hq.version}`, hq.rulesBuild && `rules ${hq.rulesBuild}`].filter(Boolean).join(", ");
+    return `| Crafthall agents check | ${cell(hq.verdict)} \u2013 ${today}${by ? `, ${cell(by)}` : ""} |`;
   }
-  return `| Crafthall HQ team check | not run \u2013 ${cell(hq.kind === "failed" ? `failed: ${hq.message}` : hq.message)} (${today}) |`;
+  return `| Crafthall agents check | not run \u2013 ${cell(hq.kind === "failed" ? `failed: ${hq.message}` : hq.message)} (${today}) |`;
 }
 function initChangelogLine(hq, optimize, today) {
-  const hqPart = hq.kind === "checked" ? `Crafthall HQ team check ${hq.exitCode === 0 ? "OK" : "found things to improve"} (offline)` : "Crafthall HQ team check not run (see Status)";
+  const hqPart = hq.kind === "checked" ? `Crafthall agents check ${hq.exitCode === 0 ? "OK" : "found things to improve"} (offline)` : "Crafthall agents check not run (see Status)";
   const optPart = optimize.kind === "recorded" ? "Optimize baseline recorded" : "Optimize baseline skipped (no offline baseline yet)";
   return `- ${today} \u2013 Started as a Crafthall project (\`canon init\`): ${hqPart}; ${optPart}.`;
 }
@@ -1549,7 +1549,7 @@ function recordInReadme(readme, row, line) {
   const lines = readme.split("\n");
   const status = lines.findIndex((l) => /^## Status\s*$/.test(l));
   if (status < 0) throw new Error('hub README has no "## Status" section');
-  const old = lines.findIndex((l, i) => i > status && l.startsWith("| Crafthall HQ team check |"));
+  const old = lines.findIndex((l, i) => i > status && (l.startsWith("| Crafthall agents check |") || l.startsWith("| Crafthall HQ team check |")));
   if (old >= 0) lines[old] = row;
   else {
     let end = status + 1;
@@ -1605,26 +1605,26 @@ function initProject(ports, o) {
   let hq;
   if (dryRun) {
     hq = { kind: "missing", message: "dry run" };
-    steps.push({ id: "hq-check", status: "dry-run", message: "would run the Crafthall HQ team check offline (when HQ is installed)" });
+    steps.push({ id: "hq-check", status: "dry-run", message: "would run the Crafthall agents check offline (when Crafthall is installed)" });
   } else {
     hq = ports.hq();
     if (hq.kind === "checked") {
       summary.hq = hq;
       steps.push({ id: "hq-check", status: "done", message: hq.verdict, lines: hq.hints });
-      if (hq.exitCode === 1) confirm.push(`Fix or record the Crafthall HQ hints above (re-run: ${hqCommand}).`);
+      if (hq.exitCode === 1) confirm.push(`Fix or record the Crafthall hints above (re-run: ${hqCommand}).`);
     } else if (hq.kind === "failed") {
       steps.push({ id: "hq-check", status: "failed", message: `${hq.message}; nothing recorded` });
       confirm.push(`Re-run the team check by hand: ${hqCommand}.`);
     } else {
       steps.push({ id: "hq-check", status: "skipped", message: hq.message });
-      confirm.push(hq.kind === "missing" ? `Check the agent team with Crafthall HQ once it is installed (${hqCommand}).` : `Add the agent team (.claude/agents/*.md) and check it with ${hqCommand}.`);
+      confirm.push(hq.kind === "missing" ? `Check the agent team with Crafthall once it is installed (${hqCommand}).` : `Add the agent team (.claude/agents/*.md) and check it with ${hqCommand}.`);
     }
   }
   const opt = dryRun ? { kind: "missing", note: "dry run" } : ports.optimize();
   if (opt.kind === "recorded") steps.push({ id: "optimize-baseline", status: "done", message: opt.message });
   else steps.push({ id: "optimize-baseline", status: dryRun ? "dry-run" : "skipped", message: dryRun ? "would record the Optimize baseline (skipped while Optimize has none)" : opt.note });
   if (dryRun) {
-    steps.push({ id: "summary", status: "dry-run", message: `would record the HQ result in ${s.dir}/README.md (Status, Changelog) and run canon check ${s.id}` });
+    steps.push({ id: "summary", status: "dry-run", message: `would record the agents check result in ${s.dir}/README.md (Status, Changelog) and run canon check ${s.id}` });
     summary.ok = true;
     return summary;
   }
@@ -1642,7 +1642,7 @@ function initProject(ports, o) {
     steps.push({ id: "summary", status: "failed", message: `canon check ${s.id} \u2013 ${hub.problems.length} problem(s)`, lines: hub.problems });
     return summary;
   }
-  steps.push({ id: "summary", status: "done", message: `HQ result recorded in ${readmePath} (Status, Changelog); canon check ${s.id} \u2013 OK, completeness ${pct2}, ${hub.findings.length} finding(s) (drafts are expected)` });
+  steps.push({ id: "summary", status: "done", message: `agents check result recorded in ${readmePath} (Status, Changelog); canon check ${s.id} \u2013 OK, completeness ${pct2}, ${hub.findings.length} finding(s) (drafts are expected)` });
   confirm.push(`Write the draft pages and set status: current once confirmed (${s.pages.length} page(s) in ${s.dir}/).`);
   summary.ok = true;
   return summary;

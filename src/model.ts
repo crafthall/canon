@@ -32,7 +32,7 @@ export function legacyHubNotice(): string {
  * Upkeep of the whole hub folder: the key `upkeep` in the front matter of the hub folder's own README.md
  * (`<hubDir>/README.md`, e.g. docs/crafthall/canon/README.md or the legacy docs/product-hub/README.md). `active` (the
  * default: no README, no front matter or no key) means agents keep the pages current in every change; `paused` keeps
- * every page and the check, and tells agents not to update the pages (Crafthall HQ ADR-0011). Another value is a
+ * every page and the check, and tells agents not to update the pages (Crafthall ADR-0011). Another value is a
  * structure problem (rule `front-matter`).
  */
 export const UPKEEP_STATES = ['active', 'paused'] as const;

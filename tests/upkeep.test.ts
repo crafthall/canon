@@ -1,5 +1,5 @@
 // `upkeep: paused` in the front matter of the hub folder's own README.md (docs/crafthall/canon/README.md, or the legacy
-// docs/product-hub/README.md) pauses the upkeep of every page and keeps them (Crafthall HQ ADR-0011).
+// docs/product-hub/README.md) pauses the upkeep of every page and keeps them (Crafthall ADR-0011).
 //   unit      hubUpkeep: missing README / front matter / key → active; active, paused, quoted; an unknown value is a
 //             `front-matter` problem of checkHub; the report carries `upkeep` and validates against the schema
 //   property  for any value: paused iff the value is `paused`, a problem iff it is not active or paused
