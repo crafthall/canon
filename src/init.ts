@@ -36,7 +36,7 @@ export interface InitStep {
 
 /** What the HQ runner found. */
 export type HqOutcome =
-  /** HQ is not installed (no `--hq`, no Claude Code plugin `crafthall-hq`, no `crafthall-hq` on PATH) or turned off. */
+  /** HQ is not installed (no `--hq`, no Claude Code plugin `crafthall`, no `crafthall` on PATH) or turned off. */
   | { kind: 'missing'; message: string }
   /** HQ ran but found no Claude Code agent team to check (its exit code 3), e.g. only AGENTS.md or nothing at all. */
   | { kind: 'nothing-checked'; message: string }
@@ -157,7 +157,7 @@ export function recordInReadme(readme: string, row: string, line: string): strin
 
 /** Runs the init steps in order. Never throws for an expected outcome; an unexpected exception is the caller's (exit 3). */
 export function initProject(ports: InitPorts, o: InitOptions): InitSummary {
-  const { today, dryRun = false, agentRules = true, bootstrap = 'repo', bootstrapHint = 'the bootstrap skill', hqCommand = 'crafthall-hq', hubDir = HUB_DIR } = o;
+  const { today, dryRun = false, agentRules = true, bootstrap = 'repo', bootstrapHint = 'the bootstrap skill', hqCommand = 'crafthall', hubDir = HUB_DIR } = o;
   const steps: InitStep[] = [];
   const confirm: string[] = [];
   const summary: InitSummary = { schemaVersion: INIT_SUMMARY_SCHEMA_VERSION, tool: 'hub', command: 'init', ok: false, id: null, name: null, dir: null, stage: null, dryRun, steps, hq: null, hub: null, confirm };

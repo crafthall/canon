@@ -3,10 +3,12 @@
  * and the Crafthall Optimize step. Exported from `@crafthall/canon/node`; `runInit` in cli.ts wires them.
  *
  * Crafthall HQ is found, in this order: `--hq <file>` (a host's own copy, e.g. Spark's committed plugin bundle);
- * the installed Claude Code plugin `crafthall-hq` (`$CLAUDE_CONFIG_DIR` or `~/.claude`, `plugins/installed_plugins.json`
- * → its `.mcp.json` entry script); `crafthall-hq` on PATH. None → the step is skipped with a message.
- * It always runs **offline**: every `CRAFTHALL_HQ_*` setting (key, engine, consent) is removed from its
- * environment and its config folder is a fresh empty temporary folder, so no sign-in session exists and HQ's mode
+ * the installed Claude Code plugin `crafthall` (`$CLAUDE_CONFIG_DIR` or `~/.claude`, `plugins/installed_plugins.json`
+ * → its `.mcp.json` entry script; the plugin id before HQ's rename, `crafthall-hq`, still counts); `crafthall` or
+ * `crafthall-hq` on PATH. None → the step is skipped with a message.
+ * It always runs **offline**: every HQ setting (key, engine, consent, config folder) is removed from its environment
+ * under both its names – `CRAFTHALL_*` since the rename, the older `CRAFTHALL_HQ_*` HQ still reads as a fallback – and
+ * its config folder is a fresh empty temporary folder, so no sign-in session exists and HQ's mode
  * rule (`checkMode`: no session, engine, key or store → offline) picks the local check; a result that does not say
  * `offline: true` is refused. Nothing is sent and nothing is stored.
  */
@@ -27,7 +29,10 @@ export interface HqLocation {
   label: string;
 }
 
-/** The plugin's entry script from its `.mcp.json` (`node ${CLAUDE_PLUGIN_ROOT}/scripts/crafthall-hq.mjs mcp`), else scripts/crafthall-hq.mjs. */
+/** HQ's plugin ids, command names and entry scripts: the current name first, then the one before the rename. */
+const HQ_NAMES = ['crafthall', 'crafthall-hq'] as const;
+
+/** The plugin's entry script from its `.mcp.json` (`node ${CLAUDE_PLUGIN_ROOT}/scripts/crafthall.mjs mcp`), else scripts/crafthall.mjs or scripts/crafthall-hq.mjs. */
 function pluginScript(installPath: string): string | null {
   try {
     const mcp = JSON.parse(readFileSync(join(installPath, '.mcp.json'), 'utf8')) as { mcpServers?: Record<string, { command?: string; args?: string[] }> };
@@ -41,9 +46,15 @@ function pluginScript(installPath: string): string | null {
   } catch {
     /* no or unreadable .mcp.json: fall through */
   }
-  const f = join(installPath, 'scripts', 'crafthall-hq.mjs');
-  return existsSync(f) ? f : null;
+  for (const name of HQ_NAMES) {
+    const f = join(installPath, 'scripts', `${name}.mjs`);
+    if (existsSync(f)) return f;
+  }
+  return null;
 }
+
+/** The skip message when no HQ is found. */
+const HQ_MISSING = 'Crafthall HQ is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)';
 
 const asCommand = (file: string): Pick<HqLocation, 'command' | 'args'> => (/\.(m|c)?js$/.test(file) ? { command: process.execPath, args: [file] } : { command: file, args: [] });
 
@@ -58,7 +69,7 @@ export function findHq({ flag = null, env = process.env, cwd = process.cwd() }: 
   try {
     const installed = JSON.parse(readFileSync(join(claudeDir, 'plugins', 'installed_plugins.json'), 'utf8')) as { plugins?: Record<string, { installPath?: string }[]> };
     for (const [key, entries] of Object.entries(installed.plugins || {})) {
-      if (!key.startsWith('crafthall-hq@')) continue;
+      if (!HQ_NAMES.some((name) => key.startsWith(`${name}@`))) continue;
       for (const e of entries || []) {
         const script = e.installPath ? pluginScript(e.installPath) : null;
         if (script) return { ...asCommand(script), via: 'plugin', label: `Claude Code plugin ${key}` };
@@ -68,16 +79,25 @@ export function findHq({ flag = null, env = process.env, cwd = process.cwd() }: 
     /* no plugins file: not installed as a plugin */
   }
   for (const d of (env.PATH || '').split(delimiter).filter(Boolean)) {
-    const f = join(d, 'crafthall-hq');
-    if (existsSync(f) && statSync(f).isFile()) return { command: f, args: [], via: 'path', label: f };
+    for (const name of HQ_NAMES) {
+      const f = join(d, name);
+      if (existsSync(f) && statSync(f).isFile()) return { command: f, args: [], via: 'path', label: f };
+    }
   }
-  return { missing: 'Crafthall HQ is not installed (no Claude Code plugin crafthall-hq, no crafthall-hq on PATH, no --hq)' };
+  return { missing: HQ_MISSING };
 }
 
-/** The environment HQ runs in: every HQ setting removed, a fresh config folder (no sign-in session → offline). */
+/** Every Crafthall setting HQ reads starts with this prefix; the older `CRAFTHALL_HQ_*` names start with it too. */
+const HQ_SETTING_PREFIX = 'CRAFTHALL_';
+
+/**
+ * The environment HQ runs in: every HQ setting removed, a fresh config folder under both names (no sign-in session →
+ * offline). Both names are set because HQ reads `CRAFTHALL_CONFIG_DIR` first and an older HQ only `CRAFTHALL_HQ_CONFIG_DIR`.
+ */
 export function offlineHqEnv(env: NodeJS.ProcessEnv, configDir: string): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(env)) if (!k.startsWith('CRAFTHALL_HQ_')) out[k] = v;
+  for (const [k, v] of Object.entries(env)) if (!k.startsWith(HQ_SETTING_PREFIX)) out[k] = v;
+  out.CRAFTHALL_CONFIG_DIR = configDir;
   out.CRAFTHALL_HQ_CONFIG_DIR = configDir;
   return out;
 }
