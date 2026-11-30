@@ -292,7 +292,7 @@ describe('checkHub through a HubSource', () => {
   });
 
   it('every rule id is covered by a test above', () => {
-    expect([...CHECK_RULES].sort()).toEqual(['adr-index', 'app', 'catalog', 'feature', 'front-matter', 'hub-folder', 'layout', 'lifecycle', 'link', 'package-json', 'reserved-id', 'status', 'tagged-without-hub', 'topic']);
+    expect([...CHECK_RULES].sort()).toEqual(['adr-index', 'app', 'catalog', 'feature', 'front-matter', 'hub-folder', 'layout', 'lifecycle', 'link', 'package-json', 'reserved-id', 'status', 'tagged-without-hub', 'topic', 'use-case']);
   });
 });
 

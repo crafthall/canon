@@ -56,7 +56,8 @@ completeness(h);                                      // 0.666… (metrics still
 | `loadProductDocs(source, opts)`, `productIds()`, `readHubProduct()`, `buildProduct()` | read every hub (or one) and build each product: documents, features, decision records, candidates, launch tasks, findings, health |
 | `featureFindings()`, `adrFindings()`, `featureTableRows()`, `featureCounts()`, `markdownTable()` | the finding rules and table readers on their own |
 | `UPKEEP_STATES`, `hubUpkeep(source, hubDir)`, `hubRootReadme()`, `upkeepPausedNotice()` | `upkeep: active \| paused` in the hub folder's own README ([layout](docs/layout.md)) |
-| `checkHub(source, { hubDir, only })`, `checkProduct()`, `checkConsistency()`, `LAYOUT`, `REQUIREMENT_FILES`, `CHECK_RULES` | the structure check: layout, front matter, links, lifecycle files, catalog, ADR index, app tags, one topic per page; each problem is `{ rule, file, message }` |
+| `checkHub(source, { hubDir, only })`, `checkProduct()`, `checkConsistency()`, `LAYOUT`, `REQUIREMENT_FILES`, `CHECK_RULES` | the structure check: layout, front matter, links, lifecycle files, catalog, use cases, ADR index, app tags, one topic per page; each problem is `{ rule, file, message }` |
+| `readUseCases(text)`, `featureUseCases(raw)`, `useCaseProblems(useCases, features)`, `USE_CASE_STATUSES` | the optional use case page: its sections and the agreement with the `use-cases:` front matter of the feature pages (rule `use-case`) |
 | `planNew(source, opts, options)`, `parseNewArgs()`, `rebaseLinks()`, `STAGE_STATUS`; `applyPlan(root, actions)` from `/node` | the scaffold: plan the new hub folder as actions, then write them |
 | `hubReport(source, options)`, `HUB_REPORT_SCHEMA_VERSION` | the `--json` report |
 | `HubSource`, `memorySource()`, `overlaySource()`; `nodeSource(root)` from `@crafthall/canon/node` | where files come from: tests use memory, Node uses the disk; an overlay reads one source over another |

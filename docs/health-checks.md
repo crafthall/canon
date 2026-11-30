@@ -25,6 +25,7 @@ Completeness says the files exist and agree with each other – not that every c
 | inconsistent | A feature status outside the allowed list, or feature front matter that does not parse. |
 | inconsistent | The feature catalog and the feature page disagree on status. |
 | inconsistent | A feature page without a catalog row, a catalog row or a candidate that links a missing page, or two rows for one page. |
+| inconsistent | With a use-cases page: a feature page and the use case list disagree on which features serve a use case, a built feature names no use case, or a current use case has no feature or no Verified by line (rule `use-case`). |
 | inconsistent | A feature page that names another product. |
 | inconsistent | A decision record with an unknown status. |
 | inconsistent | A one-sided or dangling supersession link between decision records. |
@@ -34,7 +35,7 @@ Completeness says the files exist and agree with each other – not that every c
 
 ## Two steps: script, then an agent's read
 
-1. **Mechanical check** (fast, deterministic): structure, required pages for the stage, front matter, relative links, catalog vs feature pages, decision index, app tags. Command: `canon check <id>|--all`; `--json` prints the problems and the hub model as one versioned report.
+1. **Mechanical check** (fast, deterministic): structure, required pages for the stage, front matter, relative links, catalog vs feature pages, use cases vs feature pages, decision index, app tags. Command: `canon check <id>|--all`; `--json` prints the problems and the hub model as one versioned report.
 2. **Semantic read** (an agent skill): an agent reads the pages together and reports contradictions a script cannot see – gates vs decisions, release status vs merged pull requests, `built` features vs code, go-to-market vs the release scope, overview vs value proposition, changelog vs recent pull requests. In Claude Code: the plugin's skill `hub-check`.
 
 Both run before every pull request that changes a product, and before a release.

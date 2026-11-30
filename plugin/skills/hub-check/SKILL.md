@@ -33,6 +33,7 @@ Read the hub README, every `business-product/` page, `architecture-engineering/o
 | S5 | `overview.md` (what, for whom, stage) | `value-proposition.md` and the README status |
 | S6 | The newest README changelog line | `git log --since=<that date> --oneline -- <the product's paths>` |
 | S7 | A number or date on two pages | the page that owns the topic (one topic, one page) |
+| S8 | A `current` use case in `use-cases.md` | its Acceptance still matches what its features do, and its Verified by names a test that exists |
 
 A finding is a concrete conflict between two sources, never a style remark: **where** (`docs/crafthall/canon/<id>/<page>.md:<line>`), **conflict** (quote both sides with their source), **severity** (high: a wrong status, gate, scope, price or claim a reader would act on; medium: a stale fact or broken cross-reference; low: misleading wording), **fix** (the edit, and who decides).
 
