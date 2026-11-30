@@ -2,12 +2,12 @@
  * `canon init` – start a repository as a Crafthall project (feature crafthall-project-init). One run, in this
  * order: scaffold the hub (`canon new`) → bootstrap (the repository has content: left to the bootstrap skill in the
  * user's own session, the command only says so) → the agent-rules snippet in CLAUDE.md / AGENTS.md → the Crafthall
- * HQ team check (offline) → the Crafthall Optimize baseline (skipped with a note while Optimize has no free, offline
- * baseline) → summary: the HQ verdict recorded in the hub README (Status row + Changelog line), the closing hub
+ * Crafthall agents check (offline) → the Crafthall Optimize baseline (skipped with a note while Optimize has no free, offline
+ * baseline) → summary: the Crafthall verdict recorded in the hub README (Status row + Changelog line), the closing hub
  * check, and what the person confirms.
- * Pure: every outside step (scaffold, file list, writes, HQ, Optimize, the closing check) is a port in `InitPorts`,
+ * Pure: every outside step (scaffold, file list, writes, Crafthall, Optimize, the closing check) is a port in `InitPorts`,
  * so unit tests cover the order and every "not available" path; `@crafthall/canon/cli` wires the Node ports.
- * Nothing is published or sent: HQ is run offline by its runner, Optimize is never run by a model or a paid call.
+ * Nothing is published or sent: Crafthall is run offline by its runner, Optimize is never run by a model or a paid call.
  */
 import { planAgentRules, type AgentRulesOptions } from './agent-rules.ts';
 import { HUB_DIR } from './model.ts';
@@ -30,19 +30,19 @@ export interface InitStep {
   status: InitStepStatus;
   /** One line for the person. */
   message: string;
-  /** Further lines (the scaffold's own output, HQ hints). */
+  /** Further lines (the scaffold's own output, Crafthall hints). */
   lines?: string[];
 }
 
-/** What the HQ runner found. */
+/** What the Crafthall runner found. */
 export type HqOutcome =
-  /** HQ is not installed (no `--hq`, no Claude Code plugin `crafthall`, no `crafthall` on PATH) or turned off. */
+  /** Crafthall is not installed (no `--hq`, no Claude Code plugin `crafthall`, no `crafthall` on PATH) or turned off. */
   | { kind: 'missing'; message: string }
-  /** HQ ran but found no Claude Code agent team to check (its exit code 3), e.g. only AGENTS.md or nothing at all. */
+  /** Crafthall ran but found no Claude Code agent team to check (its exit code 3), e.g. only AGENTS.md or nothing at all. */
   | { kind: 'nothing-checked'; message: string }
-  /** HQ checked the team on this machine: exit 0 = OK, 1 = things to improve. */
+  /** Crafthall checked the team on this machine: exit 0 = OK, 1 = things to improve. */
   | { kind: 'checked'; exitCode: 0 | 1; verdict: string; version: string | null; rulesBuild: string | null; agents: number | null; hints: string[] }
-  /** HQ could not run or did not run offline: nothing is recorded. */
+  /** Crafthall could not run or did not run offline: nothing is recorded. */
   | { kind: 'failed'; message: string };
 
 /** What the Optimize runner found. */
@@ -65,7 +65,7 @@ export interface InitPorts {
   source: () => HubSource;
   /** Writes one repo-relative file (creates folders). */
   write: (path: string, text: string) => void;
-  /** Runs the Crafthall HQ team check, offline. */
+  /** Runs the Crafthall agents check, offline. */
   hq: () => HqOutcome;
   /** Records the Crafthall Optimize baseline, or says why not. */
   optimize: () => OptimizeOutcome;
@@ -82,7 +82,7 @@ export interface InitOptions extends AgentRulesOptions {
   bootstrap?: 'repo' | 'apps' | { skip: string };
   /** Command the person runs for the bootstrap (named in the summary). */
   bootstrapHint?: string;
-  /** Command that re-runs the HQ check (named in the summary). */
+  /** Command that re-runs the Crafthall check (named in the summary). */
   hqCommand?: string;
   /** Prefix of the printed lines (default `canon init`). */
   label?: string;
@@ -118,28 +118,29 @@ export function contentFiles(files: readonly string[], { hubDir = HUB_DIR, apps 
 /** Escapes a value for one Markdown table cell. */
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
 
-/** The README Status row that records the HQ result (the hub's record of the team check). */
+/** The README Status row that records the agents check result (the hub's record of the team check). */
 export function hqStatusRow(hq: HqOutcome, today: string): string {
   if (hq.kind === 'checked') {
-    const by = [hq.version && `Crafthall HQ ${hq.version}`, hq.rulesBuild && `rules ${hq.rulesBuild}`].filter(Boolean).join(', ');
-    return `| Crafthall HQ team check | ${cell(hq.verdict)} – ${today}${by ? `, ${cell(by)}` : ''} |`;
+    const by = [hq.version && `Crafthall ${hq.version}`, hq.rulesBuild && `rules ${hq.rulesBuild}`].filter(Boolean).join(', ');
+    return `| Crafthall agents check | ${cell(hq.verdict)} – ${today}${by ? `, ${cell(by)}` : ''} |`;
   }
-  return `| Crafthall HQ team check | not run – ${cell(hq.kind === 'failed' ? `failed: ${hq.message}` : hq.message)} (${today}) |`;
+  return `| Crafthall agents check | not run – ${cell(hq.kind === 'failed' ? `failed: ${hq.message}` : hq.message)} (${today}) |`;
 }
 
 /** The README Changelog line of the init. */
 export function initChangelogLine(hq: HqOutcome, optimize: OptimizeOutcome, today: string): string {
-  const hqPart = hq.kind === 'checked' ? `Crafthall HQ team check ${hq.exitCode === 0 ? 'OK' : 'found things to improve'} (offline)` : 'Crafthall HQ team check not run (see Status)';
+  const hqPart = hq.kind === 'checked' ? `Crafthall agents check ${hq.exitCode === 0 ? 'OK' : 'found things to improve'} (offline)` : 'Crafthall agents check not run (see Status)';
   const optPart = optimize.kind === 'recorded' ? 'Optimize baseline recorded' : 'Optimize baseline skipped (no offline baseline yet)';
   return `- ${today} – Started as a Crafthall project (\`canon init\`): ${hqPart}; ${optPart}.`;
 }
 
-/** Adds the Status row (replacing an older HQ row) and the Changelog line (newest first) to a hub README. */
+/** Adds the Status row (replacing an older Crafthall row) and the Changelog line (newest first) to a hub README. */
 export function recordInReadme(readme: string, row: string, line: string): string {
   const lines = readme.split('\n');
   const status = lines.findIndex((l) => /^## Status\s*$/.test(l));
   if (status < 0) throw new Error('hub README has no "## Status" section');
-  const old = lines.findIndex((l, i) => i > status && l.startsWith('| Crafthall HQ team check |'));
+  // The row was labelled `Crafthall HQ team check` before the product was renamed to Crafthall; replace that one too.
+  const old = lines.findIndex((l, i) => i > status && (l.startsWith('| Crafthall agents check |') || l.startsWith('| Crafthall HQ team check |')));
   if (old >= 0) lines[old] = row;
   else {
     let end = status + 1;
@@ -201,23 +202,23 @@ export function initProject(ports: InitPorts, o: InitOptions): InitSummary {
     }
   }
 
-  // 4. Crafthall HQ team check (offline).
+  // 4. Crafthall agents check (offline).
   let hq: HqOutcome;
   if (dryRun) {
     hq = { kind: 'missing', message: 'dry run' };
-    steps.push({ id: 'hq-check', status: 'dry-run', message: 'would run the Crafthall HQ team check offline (when HQ is installed)' });
+    steps.push({ id: 'hq-check', status: 'dry-run', message: 'would run the Crafthall agents check offline (when Crafthall is installed)' });
   } else {
     hq = ports.hq();
     if (hq.kind === 'checked') {
       summary.hq = hq;
       steps.push({ id: 'hq-check', status: 'done', message: hq.verdict, lines: hq.hints });
-      if (hq.exitCode === 1) confirm.push(`Fix or record the Crafthall HQ hints above (re-run: ${hqCommand}).`);
+      if (hq.exitCode === 1) confirm.push(`Fix or record the Crafthall hints above (re-run: ${hqCommand}).`);
     } else if (hq.kind === 'failed') {
       steps.push({ id: 'hq-check', status: 'failed', message: `${hq.message}; nothing recorded` });
       confirm.push(`Re-run the team check by hand: ${hqCommand}.`);
     } else {
       steps.push({ id: 'hq-check', status: 'skipped', message: hq.message });
-      confirm.push(hq.kind === 'missing' ? `Check the agent team with Crafthall HQ once it is installed (${hqCommand}).` : `Add the agent team (.claude/agents/*.md) and check it with ${hqCommand}.`);
+      confirm.push(hq.kind === 'missing' ? `Check the agent team with Crafthall once it is installed (${hqCommand}).` : `Add the agent team (.claude/agents/*.md) and check it with ${hqCommand}.`);
     }
   }
 
@@ -226,9 +227,9 @@ export function initProject(ports: InitPorts, o: InitOptions): InitSummary {
   if (opt.kind === 'recorded') steps.push({ id: 'optimize-baseline', status: 'done', message: opt.message });
   else steps.push({ id: 'optimize-baseline', status: dryRun ? 'dry-run' : 'skipped', message: dryRun ? 'would record the Optimize baseline (skipped while Optimize has none)' : opt.note });
 
-  // 6. Summary: record the HQ result in the hub, then the closing check.
+  // 6. Summary: record the agents check result in the hub, then the closing check.
   if (dryRun) {
-    steps.push({ id: 'summary', status: 'dry-run', message: `would record the HQ result in ${s.dir}/README.md (Status, Changelog) and run canon check ${s.id}` });
+    steps.push({ id: 'summary', status: 'dry-run', message: `would record the agents check result in ${s.dir}/README.md (Status, Changelog) and run canon check ${s.id}` });
     summary.ok = true;
     return summary;
   }
@@ -246,7 +247,7 @@ export function initProject(ports: InitPorts, o: InitOptions): InitSummary {
     steps.push({ id: 'summary', status: 'failed', message: `canon check ${s.id} – ${hub.problems.length} problem(s)`, lines: hub.problems });
     return summary;
   }
-  steps.push({ id: 'summary', status: 'done', message: `HQ result recorded in ${readmePath} (Status, Changelog); canon check ${s.id} – OK, completeness ${pct}, ${hub.findings.length} finding(s) (drafts are expected)` });
+  steps.push({ id: 'summary', status: 'done', message: `agents check result recorded in ${readmePath} (Status, Changelog); canon check ${s.id} – OK, completeness ${pct}, ${hub.findings.length} finding(s) (drafts are expected)` });
   confirm.push(`Write the draft pages and set status: current once confirmed (${s.pages.length} page(s) in ${s.dir}/).`);
   summary.ok = true;
   return summary;

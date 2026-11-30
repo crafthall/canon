@@ -4,7 +4,7 @@ Every product gets one folder, `docs/crafthall/canon/<id>/`, where `<id>` is one
 
 ## Where Crafthall writes: `docs/crafthall/`
 
-Everything a Crafthall product writes into a repository, and that belongs in version control, lives under `docs/crafthall/`, one folder per product: `docs/crafthall/canon/` for the Canon hub, `docs/crafthall/hq/` for what Crafthall HQ adds to the agent team (teams, team names, agent icons). Local, private state that is never committed stays in `.crafthall/<product>/` at the repository root (for example the Crafthall Optimize store), with its own `.gitignore`.
+Everything a Crafthall product writes into a repository, and that belongs in version control, lives under `docs/crafthall/`, one folder per product: `docs/crafthall/canon/` for the Canon hub, `docs/crafthall/hq/` for what Crafthall adds to the agent team (teams, team names, agent icons). Local, private state that is never committed stays in `.crafthall/<product>/` at the repository root (for example the Crafthall Optimize store), with its own `.gitignore`.
 
 Up to 0.2.x the hub lived in `docs/product-hub/`. A repository that has only that folder still works: `canon check`, `canon new` and `canon init` read and write it and print a note with the move command:
 

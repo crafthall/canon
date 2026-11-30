@@ -1,6 +1,6 @@
 /**
  * Shared fixture hubs (ADR-0002): small fictional repository roots under hubs/<name>/ that every release form of
- * the product hub – the `canon` CLI, the standalone Claude Code plugin and the HQ module – runs its
+ * the product hub – the `canon` CLI, the standalone Claude Code plugin and the Crafthall module – runs its
  * contract test against. Each fixture has a checked-in expectation, hubs/<name>.expected.json: the exit code of
  * `canon check --all --json --root <fixture>` and the contract view of its report (`contractView`): problems, every
  * product's stage, completeness and findings. A release form passes the contract when, for every fixture, it reports
@@ -9,7 +9,7 @@
  *
  * `FINDING_BRANCHES` names every place the readers create a health finding (src/readers.ts), so a test can show that
  * the fixtures reach each one and that no report carries a finding nobody listed. No test framework imports here – the
- * plugin and the HQ module import this file from their own tests.
+ * plugin and the Crafthall module import this file from their own tests.
  */
 import { spawnSync } from 'node:child_process';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';

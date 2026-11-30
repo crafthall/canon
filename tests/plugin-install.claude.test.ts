@@ -5,12 +5,12 @@
  *   1 isolated Claude config (HOME and CLAUDE_CONFIG_DIR in a temp folder): `claude plugin marketplace add <this repo>`
  *     (the development marketplace .claude-plugin/marketplace.json) and `claude plugin install
  *     crafthall-canon@crafthall-canon-dev` succeed; the plugin is listed, enabled, with no load error;
- *     Crafthall HQ is not installed; `claude plugin details` lists the four skills and the command `check`
+ *     Crafthall is not installed; `claude plugin details` lists the four skills and the command `check`
  *   2 differential: the installed copy's command line (commands/check.md, ${CLAUDE_PLUGIN_ROOT} = the install path), run
  *     in a copy of every shared fixture hub in a temp folder, prints with --json exactly what `canon check --all --json`
  *     (src/cli.ts) prints there, with the same exit code; the text mode lists the same problems and findings
- *   3 HQ not installed: `canon init` from the installed copy in a clean repository creates the hub from the installed
- *     template, skips the Crafthall HQ step with "not installed" and its closing check passes
+ *   3 Crafthall not installed: `canon init` from the installed copy in a clean repository creates the hub from the installed
+ *     template, skips the Crafthall step with "not installed" and its closing check passes
  *   4 `claude plugin uninstall` removes it from the list (Claude Code keeps its cache folder); no `claude` run made any network request (all go through a loopback proxy
  *     that refuses and records every request; none expected) and no API key or token is given to any process
  * If `claude` is not on PATH, every step fails with the reason – no skip (docs/testing.md).
@@ -122,7 +122,7 @@ afterAll(async () => {
 });
 
 describe('Crafthall Canon plugin installed into a clean Claude Code, no model call, no network', () => {
-  it(`1. marketplace add and install ${PLUGIN_ID} in an isolated config: listed, enabled, no load error, HQ not installed`, async () => {
+  it(`1. marketplace add and install ${PLUGIN_ID} in an isolated config: listed, enabled, no load error, Crafthall not installed`, async () => {
     expect(await listed()).toEqual([]);
     const add = await plugin('marketplace', 'add', MARKETPLACE);
     expect(add.code, add.out).toBe(0);
@@ -164,7 +164,7 @@ describe('Crafthall Canon plugin installed into a clean Claude Code, no model ca
     if (f.name === 'drifted') console.log(`/crafthall-canon:check in ${f.name}:\n${text.out.split('\n').slice(0, 3).join('\n')}\n…`);
   });
 
-  it('3. HQ not installed: canon init from the installed copy uses its template, skips the HQ step, closing check passes', () => {
+  it('3. Crafthall not installed: canon init from the installed copy uses its template, skips the Crafthall step, closing check passes', () => {
     const repo = temp('hub-plugin-init-');
     spawnSync('git', ['init', '-q'], { cwd: repo });
     // The isolated config, where only this plugin is installed, and a PATH with no crafthall-hq.

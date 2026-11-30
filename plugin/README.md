@@ -1,10 +1,10 @@
 # Crafthall Canon – Claude Code plugin
 
-`crafthall-canon` (release form 2 of ADR-0002, see [CONTRIBUTING.md](../CONTRIBUTING.md)) puts the Crafthall Canon into Claude Code: one documentation folder per product, `docs/crafthall/canon/<id>/`. Everything runs on this machine – no network, no account – and it works without Crafthall HQ.
+`crafthall-canon` (release form 2 of ADR-0002, see [CONTRIBUTING.md](../CONTRIBUTING.md)) puts the Crafthall Canon into Claude Code: one documentation folder per product, `docs/crafthall/canon/<id>/`. Everything runs on this machine – no network, no account – and it works without Crafthall.
 
 - **`/crafthall-canon:check [<id>|--all] [--json]`** – the hub check: structure problems (each fails), then every product's stage, completeness and findings (missing, stale, inconsistent pages). No id = `--all`. Same arguments, exit codes (0 no problem, 1 problems, 2 usage error, 3 internal error) and findings as `canon check`; `--json` prints the `canon check --json` report (`schemaVersion: 1`, [schema](../schema/hub-check.schema.json)).
 - **Skills** (`skills/`, invoked as `/crafthall-canon:<name>` or picked by Claude from their descriptions):
-  - `project-init` – start a repository as a Crafthall project: `canon init` (hub folder, agent-rules snippet, Crafthall HQ team check when HQ is installed – skipped otherwise, summary), then the bootstrap when the repository has code;
+  - `project-init` – start a repository as a Crafthall project: `canon init` (hub folder, agent-rules snippet, Crafthall agents check when Crafthall is installed – skipped otherwise, summary), then the bootstrap when the repository has code;
   - `bootstrap` – draft a hub from the repository, every sentence with a source or marked as a hypothesis;
   - `everything-as-code` – in every change, update the hub pages the change made untrue and the changelog; only with a hub folder, and it does nothing but say so when the hub folder's README says `upkeep: paused`;
   - `hub-check` – the check, then a semantic read of the pages against each other and the code.
@@ -12,7 +12,7 @@
 
 ## Plugin name (host plugins)
 
-A host plugin that bundles `scripts/hub.mjs` and `scripts/hub-core.mjs` unchanged (Crafthall HQ) passes its own name at run time, so the check names its commands, not these:
+A host plugin that bundles `scripts/hub.mjs` and `scripts/hub-core.mjs` unchanged (Crafthall) passes its own name at run time, so the check names its commands, not these:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/scripts/hub.mjs" --plugin-name crafthall-hq check $ARGUMENTS   # flag: first, before the command

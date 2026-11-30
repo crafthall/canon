@@ -1,7 +1,7 @@
 /**
  * The `canon check --json` report: the structure check's problems plus the hub model of every product (stage,
  * completeness, health rows, features, decision records, launch tasks, health findings) in one versioned object – the
- * contract the Claude Code plugin and the HQ module read (ADR-0002). Schema: schema/hub-check.schema.json. Bump
+ * contract the Claude Code plugin and the Crafthall module read (ADR-0002). Schema: schema/hub-check.schema.json. Bump
  * HUB_REPORT_SCHEMA_VERSION on any breaking change (a removed or renamed field, a changed type); adding an optional
  * field is not breaking. Pure: reads through a `HubSource`.
  */

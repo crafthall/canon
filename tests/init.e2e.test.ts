@@ -1,15 +1,15 @@
 // End to end of `canon init` (feature crafthall-project-init): the CLI runs as a separate Node process from the
 // package's src/cli.ts in a clean temporary git repository with nothing else in it.
 //   1. The clean user path, executed command by command and counted (≤ 10, the spec's limit): the hub is created, the
-//      agent rules are written, Crafthall HQ is not installed (an empty Claude config folder and a PATH without
+//      agent rules are written, Crafthall is not installed (an empty Claude config folder and a PATH without
 //      crafthall or crafthall-hq) so the step is skipped with a message, and `canon check --all` is green with only draft findings.
-//   2. HQ available as an installed Claude Code plugin (a stand-in script in a fake plugin folder): it is found, run
+//   2. Crafthall available as an installed Claude Code plugin (a stand-in script in a fake plugin folder): it is found, run
 //      offline – its environment carries no CRAFTHALL_* or CRAFTHALL_HQ_* setting and a fresh, empty config folder – and its
-//      verdict is recorded in the hub README. The real Crafthall HQ bundle is run in a host's own wrapper
+//      verdict is recorded in the hub README. The real Crafthall bundle is run in a host's own wrapper
 //      test: this package imports nothing outside itself.
-//   3. An existing hub: exit 1, every file byte for byte unchanged, HQ never started.
+//   3. An existing hub: exit 1, every file byte for byte unchanged, Crafthall never started.
 //   4. A repository with code: the bootstrap is pending (left to the skill), and --json prints the summary.
-// No model, no network: HQ is a local script here and runs offline in the wrapper test.
+// No model, no network: Crafthall is a local script here and runs offline in the wrapper test.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -34,7 +34,7 @@ function barePath(): string {
   return ds.join(delimiter);
 }
 
-/** A user environment: no HQ settings from the developer's shell, the given Claude config folder. */
+/** A user environment: no Crafthall settings from the developer's shell, the given Claude config folder. */
 const userEnv = (claudeDir: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) if (!k.startsWith('CRAFTHALL_')) env[k] = v;
@@ -63,7 +63,7 @@ function snapshot(dir: string, rel = ''): Record<string, string> {
   return out;
 }
 
-/** A stand-in Crafthall HQ installed as a Claude Code plugin: it writes what it saw and answers like HQ's --json. */
+/** A stand-in Crafthall installed as a Claude Code plugin: it writes what it saw and answers like Crafthall's --json. */
 function fakeHqPlugin(claudeDir: string, seen: string) {
   const plugin = join(claudeDir, 'plugins/cache/crafthall-local/crafthall/0.5.0');
   mkdirSync(join(plugin, 'scripts'), { recursive: true });
@@ -82,7 +82,7 @@ console.log(JSON.stringify({ verdict: 'OK – no conflicts or broken handoffs fo
 }
 
 describe('canon init end to end in a clean repository', () => {
-  it('the clean user path: ≤ 10 commands; hub created, HQ not installed → skipped with a message, canon check green', () => {
+  it('the clean user path: ≤ 10 commands; hub created, Crafthall not installed → skipped with a message, canon check green', () => {
     const dir = temp();
     const env = userEnv(temp('hub-init-claude-'));
     // The whole user path, as the person types it (feature doc "How to run"); each line is one command.
@@ -101,15 +101,15 @@ describe('canon init end to end in a clean repository', () => {
     expect(init).toMatch(/^ {2}1\. scaffold +done +created docs\/crafthall\/canon\/demo-calc\/ at Idea/m);
     expect(init).toMatch(/^ {2}2\. bootstrap +skipped +the repository has no content/m);
     expect(init).toMatch(/^ {2}3\. agent-rules +done +created CLAUDE\.md with the Canon agent rules$/m);
-    expect(init).toMatch(/^ {2}4\. hq-check +skipped +Crafthall HQ is not installed \(no Claude Code plugin crafthall, no crafthall on PATH, no --hq\)$/m);
+    expect(init).toMatch(/^ {2}4\. hq-check +skipped +Crafthall is not installed \(no Claude Code plugin crafthall, no crafthall on PATH, no --hq\)$/m);
     expect(init).toMatch(/^ {2}5\. optimize-baseline skipped +Crafthall Optimize has no free, offline baseline command yet/m);
-    expect(init).toMatch(/^ {2}6\. summary +done +HQ result recorded in docs\/crafthall\/canon\/demo-calc\/README\.md \(Status, Changelog\); canon check demo-calc – OK/m);
+    expect(init).toMatch(/^ {2}6\. summary +done +agents check result recorded in docs\/crafthall\/canon\/demo-calc\/README\.md \(Status, Changelog\); canon check demo-calc – OK/m);
     expect(init.trim().split('\n').pop()).toBe('canon init – OK.');
     expect(results[2].out.trim()).toBe('canon check – OK (1 product folder(s)): structure, lifecycle files, links, catalog, ADR index, app tags, one topic per page.');
 
     const readme = readFileSync(join(dir, 'docs/crafthall/canon/demo-calc/README.md'), 'utf8');
-    expect(readme).toMatch(/^\| Crafthall HQ team check \| not run – Crafthall HQ is not installed .*\|$/m);
-    expect(readme).toMatch(/^- \d{4}-\d\d-\d\d – Started as a Crafthall project \(`canon init`\): Crafthall HQ team check not run \(see Status\); Optimize baseline skipped/m);
+    expect(readme).toMatch(/^\| Crafthall agents check \| not run – Crafthall is not installed .*\|$/m);
+    expect(readme).toMatch(/^- \d{4}-\d\d-\d\d – Started as a Crafthall project \(`canon init`\): Crafthall agents check not run \(see Status\); Optimize baseline skipped/m);
     expect(readFileSync(join(dir, 'CLAUDE.md'), 'utf8')).toMatch(/^<!-- crafthall-canon:agent-rules v1 -->\n## Product docs \(Crafthall Canon\)/);
 
     // Only draft / expected findings, no problem.
@@ -121,12 +121,12 @@ describe('canon init end to end in a clean repository', () => {
     expect(sh(dir, env, ['git', 'ls-files']).out.trim().split('\n').sort()).toEqual(['CLAUDE.md', 'docs/crafthall/canon/README.md', 'docs/crafthall/canon/demo-calc/README.md', 'docs/crafthall/canon/demo-calc/business-product/overview.md']);
   });
 
-  it('HQ installed as a Claude Code plugin: found, run offline (no HQ settings, empty config folder), verdict recorded', () => {
+  it('Crafthall installed as a Claude Code plugin: found, run offline (no Crafthall settings, empty config folder), verdict recorded', () => {
     const dir = temp();
     const claude = temp('hub-init-claude-');
     const seen = join(temp('hub-init-seen-'), 'seen.json');
     fakeHqPlugin(claude, seen);
-    // A signed-in developer's shell: a key, an engine and consent are set – none may reach HQ.
+    // A signed-in developer's shell: a key, an engine and consent are set – none may reach Crafthall.
     const env = userEnv(claude, { CRAFTHALL_KEY: 'secret', CRAFTHALL_ENGINE_URL: 'https://engine.example.invalid', CRAFTHALL_CONSENT: 'yes', CRAFTHALL_CONFIG_DIR: claude, CRAFTHALL_HQ_KEY: 'secret' });
     expect(sh(dir, env, ['git', 'init', '-q']).code).toBe(0);
     mkdirSync(join(dir, '.claude/agents'), { recursive: true });
@@ -136,12 +136,12 @@ describe('canon init end to end in a clean repository', () => {
     expect(r.out).toMatch(/^ {2}4\. hq-check +done +OK – no conflicts or broken handoffs found in 1 agent \(checked on this machine, nothing sent\)$/m);
     expect(JSON.parse(readFileSync(seen, 'utf8'))).toEqual({ argv: [dir, '--json'], hqVars: [], configEmpty: true, agentRules: true });
     const readme = readFileSync(join(dir, 'docs/crafthall/canon/team-app/README.md'), 'utf8');
-    expect(readme).toMatch(/^\| Crafthall HQ team check \| OK – no conflicts or broken handoffs found in 1 agent \(checked on this machine, nothing sent\) – \d{4}-\d\d-\d\d, Crafthall HQ 0\.1\.0-test, rules testbuild \|$/m);
-    expect(readme).toMatch(/Crafthall HQ team check OK \(offline\)/);
+    expect(readme).toMatch(/^\| Crafthall agents check \| OK – no conflicts or broken handoffs found in 1 agent \(checked on this machine, nothing sent\) – \d{4}-\d\d-\d\d, Crafthall 0\.1\.0-test, rules testbuild \|$/m);
+    expect(readme).toMatch(/Crafthall agents check OK \(offline\)/);
     expect(sh(dir, env, ['canon', 'check', '--all']).code).toBe(0);
   });
 
-  it('an existing hub: exit 1, nothing changed, HQ never started', () => {
+  it('an existing hub: exit 1, nothing changed, Crafthall never started', () => {
     const dir = temp();
     const claude = temp('hub-init-claude-');
     const seen = join(temp('hub-init-seen-'), 'seen.json');

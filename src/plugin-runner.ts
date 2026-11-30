@@ -12,7 +12,7 @@
  * it as is. The plugin's bundle (plugin/scripts/hub-core.mjs, built by scripts/build-plugin.mjs) holds this file and
  * the CLI; a launcher (plugin/scripts/hub.mjs) calls `pluginMain`.
  *
- * A host plugin that bundles hub.mjs and hub-core.mjs unchanged (Crafthall HQ) passes its own name with a leading
+ * A host plugin that bundles hub.mjs and hub-core.mjs unchanged (Crafthall) passes its own name with a leading
  * `--plugin-name <name>` (or CANON_PLUGIN_NAME): the check then prints `<name> canon-check – …` and names
  * `/<name>:canon-check` and `/<name>:project-init`. Without it the output is crafthall-canon's, byte for byte.
  */
@@ -28,7 +28,7 @@ const PLUGIN_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
  * The names the runner prints: the plugin (`/<plugin>:…`), its check command and the label of every check line. A host
- * plugin that bundles these scripts (Crafthall HQ) runs `hub.mjs --plugin-name <its name> check …`: the check command is
+ * plugin that bundles these scripts (Crafthall) runs `hub.mjs --plugin-name <its name> check …`: the check command is
  * then `canon-check` (its own `/crafthall-hq:canon-check`), the skills keep their names (`/<name>:project-init`).
  */
 export interface PluginNames {

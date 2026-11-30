@@ -54,5 +54,5 @@ A tag is never moved; a fix is a new tag.
 ## Design records
 
 The product decisions behind this package – ADR-0001 (core package boundary) and ADR-0002 (one core, three release
-forms: framework, standalone plugin, HQ module) – live in the product's own hub in its first adopter's repository; code
+forms: framework, standalone plugin, Crafthall module) – live in the product's own hub in its first adopter's repository; code
 comments cite them by number.
