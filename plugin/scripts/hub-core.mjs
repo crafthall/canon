@@ -1348,21 +1348,26 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { homedir, tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 var HQ_TIMEOUT_MS = 12e4;
+var HQ_NAMES = ["crafthall", "crafthall-hq"];
 function pluginScript(installPath) {
   try {
     const mcp = JSON.parse(readFileSync(join(installPath, ".mcp.json"), "utf8"));
     for (const s of Object.values(mcp.mcpServers || {})) {
       const arg = (s.args || []).find((a) => /\.m?js$/.test(a));
       if (s.command === "node" && arg) {
-        const f2 = arg.replace("${CLAUDE_PLUGIN_ROOT}", installPath);
-        if (existsSync(f2)) return f2;
+        const f = arg.replace("${CLAUDE_PLUGIN_ROOT}", installPath);
+        if (existsSync(f)) return f;
       }
     }
   } catch {
   }
-  const f = join(installPath, "scripts", "crafthall-hq.mjs");
-  return existsSync(f) ? f : null;
+  for (const name of HQ_NAMES) {
+    const f = join(installPath, "scripts", `${name}.mjs`);
+    if (existsSync(f)) return f;
+  }
+  return null;
 }
+var HQ_MISSING = "Crafthall HQ is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)";
 var asCommand = (file) => /\.(m|c)?js$/.test(file) ? { command: process.execPath, args: [file] } : { command: file, args: [] };
 function findHq({ flag = null, env = process.env, cwd = process.cwd() } = {}) {
   if (flag) {
@@ -1374,7 +1379,7 @@ function findHq({ flag = null, env = process.env, cwd = process.cwd() } = {}) {
   try {
     const installed = JSON.parse(readFileSync(join(claudeDir, "plugins", "installed_plugins.json"), "utf8"));
     for (const [key, entries] of Object.entries(installed.plugins || {})) {
-      if (!key.startsWith("crafthall-hq@")) continue;
+      if (!HQ_NAMES.some((name) => key.startsWith(`${name}@`))) continue;
       for (const e of entries || []) {
         const script = e.installPath ? pluginScript(e.installPath) : null;
         if (script) return { ...asCommand(script), via: "plugin", label: `Claude Code plugin ${key}` };
@@ -1383,14 +1388,18 @@ function findHq({ flag = null, env = process.env, cwd = process.cwd() } = {}) {
   } catch {
   }
   for (const d of (env.PATH || "").split(delimiter).filter(Boolean)) {
-    const f = join(d, "crafthall-hq");
-    if (existsSync(f) && statSync(f).isFile()) return { command: f, args: [], via: "path", label: f };
+    for (const name of HQ_NAMES) {
+      const f = join(d, name);
+      if (existsSync(f) && statSync(f).isFile()) return { command: f, args: [], via: "path", label: f };
+    }
   }
-  return { missing: "Crafthall HQ is not installed (no Claude Code plugin crafthall-hq, no crafthall-hq on PATH, no --hq)" };
+  return { missing: HQ_MISSING };
 }
+var HQ_SETTING_PREFIX = "CRAFTHALL_";
 function offlineHqEnv(env, configDir) {
   const out = {};
-  for (const [k, v] of Object.entries(env)) if (!k.startsWith("CRAFTHALL_HQ_")) out[k] = v;
+  for (const [k, v] of Object.entries(env)) if (!k.startsWith(HQ_SETTING_PREFIX)) out[k] = v;
+  out.CRAFTHALL_CONFIG_DIR = configDir;
   out.CRAFTHALL_HQ_CONFIG_DIR = configDir;
   return out;
 }
@@ -1556,7 +1565,7 @@ function recordInReadme(readme, row, line) {
   return lines.join("\n");
 }
 function initProject(ports, o) {
-  const { today, dryRun = false, agentRules = true, bootstrap = "repo", bootstrapHint = "the bootstrap skill", hqCommand = "crafthall-hq", hubDir = HUB_DIR } = o;
+  const { today, dryRun = false, agentRules = true, bootstrap = "repo", bootstrapHint = "the bootstrap skill", hqCommand = "crafthall", hubDir = HUB_DIR } = o;
   const steps = [];
   const confirm = [];
   const summary = { schemaVersion: INIT_SUMMARY_SCHEMA_VERSION, tool: "hub", command: "init", ok: false, id: null, name: null, dir: null, stage: null, dryRun, steps, hq: null, hub: null, confirm };

@@ -94,14 +94,14 @@ describe('canon init – step order', () => {
 
 describe('canon init – not available paths', () => {
   it('HQ not installed → skipped with its message, recorded as not run, the person is told how to check later', () => {
-    const h = harness({ hq: { kind: 'missing', message: 'Crafthall HQ is not installed (no Claude Code plugin crafthall-hq, no crafthall-hq on PATH, no --hq)' } });
-    const s = run(h, { hqCommand: '/crafthall-hq:open' });
+    const h = harness({ hq: { kind: 'missing', message: 'Crafthall HQ is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)' } });
+    const s = run(h, { hqCommand: '/crafthall:open' });
     const step = s.steps.find((x) => x.id === 'hq-check');
-    expect(step).toEqual({ id: 'hq-check', status: 'skipped', message: 'Crafthall HQ is not installed (no Claude Code plugin crafthall-hq, no crafthall-hq on PATH, no --hq)' });
+    expect(step).toEqual({ id: 'hq-check', status: 'skipped', message: 'Crafthall HQ is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)' });
     expect(s.ok).toBe(true);
     expect(s.hq).toBeNull();
     expect(h.repo['docs/crafthall/canon/demo/README.md']).toMatch(/^\| Crafthall HQ team check \| not run – Crafthall HQ is not installed .*\(2026-11-27\) \|$/m);
-    expect(s.confirm).toContain('Check the agent team with Crafthall HQ once it is installed (/crafthall-hq:open).');
+    expect(s.confirm).toContain('Check the agent team with Crafthall HQ once it is installed (/crafthall:open).');
   });
 
   it('HQ found no agent team (exit 3) → skipped; HQ failed → failed step, nothing recorded as a verdict, init still OK', () => {
@@ -154,7 +154,7 @@ describe('canon init – summary', () => {
     expect(readme).toContain('## Changelog\n\n- 2026-11-27 – Started as a Crafthall project (`canon init`): Crafthall HQ team check found things to improve (offline); Optimize baseline skipped (no offline baseline yet).\n- 2026-11-27 – Product folder created');
     expect(s.hq).toEqual(hq);
     expect(s.steps[3].lines).toEqual(['One-way handoff – .claude/agents/a.md:4']);
-    expect(s.confirm).toEqual(['Read the agent rules in CLAUDE.md and commit them with the hub.', 'Fix or record the Crafthall HQ hints above (re-run: crafthall-hq).', 'Write the draft pages and set status: current once confirmed (1 page(s) in docs/crafthall/canon/demo/).']);
+    expect(s.confirm).toEqual(['Read the agent rules in CLAUDE.md and commit them with the hub.', 'Fix or record the Crafthall HQ hints above (re-run: crafthall).', 'Write the draft pages and set status: current once confirmed (1 page(s) in docs/crafthall/canon/demo/).']);
     expect(s.hub).toEqual({ problems: [], completeness: 0, findings: ['Overview is a draft.'] });
     const text = formatInitSummary(s);
     expect(text.split('\n')[0]).toBe('canon init – Demo (demo):');
@@ -289,9 +289,26 @@ describe('HQ runner (pure parts)', () => {
     expect(hqOutcome(null, '', '')).toEqual({ kind: 'failed', message: 'Crafthall HQ exited with a signal' });
   });
 
-  it('offline environment: every CRAFTHALL_HQ_* setting removed, a fresh config folder set, the rest kept', () => {
-    const env = offlineHqEnv({ PATH: '/bin', HOME: '/h', CRAFTHALL_HQ_KEY: 'k', CRAFTHALL_HQ_ENGINE_URL: 'https://e', CRAFTHALL_HQ_CONSENT: 'yes', CRAFTHALL_HQ_CONFIG_DIR: '/old' }, '/tmp/fresh');
-    expect(env).toEqual({ PATH: '/bin', HOME: '/h', CRAFTHALL_HQ_CONFIG_DIR: '/tmp/fresh' });
+  it('offline environment: every CRAFTHALL_* and CRAFTHALL_HQ_* setting removed, a fresh config folder under both names, the rest kept', () => {
+    const env = offlineHqEnv(
+      { PATH: '/bin', HOME: '/h', CRAFTHALL_HQ_KEY: 'k', CRAFTHALL_HQ_ENGINE_URL: 'https://e', CRAFTHALL_HQ_CONSENT: 'yes', CRAFTHALL_HQ_CONFIG_DIR: '/old', CRAFTHALL_KEY: 'k2', CRAFTHALL_ENGINE_URL: 'https://e2', CRAFTHALL_CONSENT: 'yes', CRAFTHALL_CONFIG_DIR: '/old2', CRAFTHALL_UI_URL: 'https://u' },
+      '/tmp/fresh',
+    );
+    expect(env).toEqual({ PATH: '/bin', HOME: '/h', CRAFTHALL_CONFIG_DIR: '/tmp/fresh', CRAFTHALL_HQ_CONFIG_DIR: '/tmp/fresh' });
+  });
+
+  it('property: no Crafthall setting from the shell survives, every other variable is kept', () => {
+    const name = fc.stringMatching(/^[A-Z][A-Z0-9_]{0,12}$/);
+    fc.assert(
+      fc.property(fc.dictionary(fc.oneof(name, name.map((n) => `CRAFTHALL_${n}`), name.map((n) => `CRAFTHALL_HQ_${n}`)), fc.string()), (shell) => {
+        const env = offlineHqEnv(shell, '/tmp/fresh');
+        for (const [k, v] of Object.entries(env)) {
+          if (k.startsWith('CRAFTHALL_')) expect([k, v]).toEqual([k, '/tmp/fresh']);
+          else expect(v).toBe(shell[k]);
+        }
+        for (const k of Object.keys(shell)) if (!k.startsWith('CRAFTHALL_')) expect(env[k]).toBe(shell[k]);
+      }),
+    );
   });
 });
 
@@ -307,26 +324,40 @@ describe('findHq', () => {
   it('--hq first (a .mjs runs with node), then the installed Claude Code plugin from its .mcp.json, then PATH; none → missing', () => {
     const d = temp();
     const claude = join(d, 'claude');
-    const plugin = join(d, 'cache/crafthall-hq/0.1.0');
+    const plugin = join(d, 'cache/crafthall/0.5.0');
     mkdirSync(join(plugin, 'bin'), { recursive: true });
     mkdirSync(join(claude, 'plugins'), { recursive: true });
     writeFileSync(join(plugin, 'bin/hq.mjs'), '');
-    writeFileSync(join(plugin, '.mcp.json'), JSON.stringify({ mcpServers: { 'crafthall-hq': { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/bin/hq.mjs', 'mcp'] } } }));
-    writeFileSync(join(claude, 'plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'other@x': [{ installPath: d }], 'crafthall-hq@local': [{ installPath: plugin }] } }));
+    writeFileSync(join(plugin, '.mcp.json'), JSON.stringify({ mcpServers: { crafthall: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/bin/hq.mjs', 'mcp'] } } }));
+    writeFileSync(join(claude, 'plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'other@x': [{ installPath: d }], 'crafthall@local': [{ installPath: plugin }] } }));
     const pathDir = join(d, 'path');
     mkdirSync(pathDir);
-    writeFileSync(join(pathDir, 'crafthall-hq'), '');
+    writeFileSync(join(pathDir, 'crafthall'), '');
     const flagFile = join(d, 'own.mjs');
     writeFileSync(flagFile, '');
 
     expect(findHq({ flag: 'own.mjs', cwd: d, env: {} })).toEqual({ command: process.execPath, args: [flagFile], via: 'flag', label: 'own.mjs' });
     expect(findHq({ flag: 'nope.mjs', cwd: d, env: {} })).toEqual({ missing: '--hq nope.mjs: no such file' });
-    expect(findHq({ env: { CLAUDE_CONFIG_DIR: claude, PATH: pathDir } })).toEqual({ command: process.execPath, args: [join(plugin, 'bin/hq.mjs')], via: 'plugin', label: 'Claude Code plugin crafthall-hq@local' });
-    expect(findHq({ env: { CLAUDE_CONFIG_DIR: join(d, 'none'), PATH: pathDir } })).toEqual({ command: join(pathDir, 'crafthall-hq'), args: [], via: 'path', label: join(pathDir, 'crafthall-hq') });
-    expect(findHq({ env: { CLAUDE_CONFIG_DIR: join(d, 'none'), PATH: join(d, 'empty') } })).toEqual({ missing: 'Crafthall HQ is not installed (no Claude Code plugin crafthall-hq, no crafthall-hq on PATH, no --hq)' });
+    expect(findHq({ env: { CLAUDE_CONFIG_DIR: claude, PATH: pathDir } })).toEqual({ command: process.execPath, args: [join(plugin, 'bin/hq.mjs')], via: 'plugin', label: 'Claude Code plugin crafthall@local' });
+    expect(findHq({ env: { CLAUDE_CONFIG_DIR: join(d, 'none'), PATH: pathDir } })).toEqual({ command: join(pathDir, 'crafthall'), args: [], via: 'path', label: join(pathDir, 'crafthall') });
+    expect(findHq({ env: { CLAUDE_CONFIG_DIR: join(d, 'none'), PATH: join(d, 'empty') } })).toEqual({ missing: 'Crafthall HQ is not installed (no Claude Code plugin crafthall, no crafthall on PATH, no --hq)' });
   });
 
-  it('a plugin without .mcp.json falls back to scripts/crafthall-hq.mjs; a plugin entry without the script is passed over', () => {
+  it('an HQ from before the rename is still found: plugin crafthall-hq@…, crafthall-hq on PATH', () => {
+    const d = temp();
+    const plugin = join(d, 'old');
+    mkdirSync(join(plugin, 'scripts'), { recursive: true });
+    mkdirSync(join(d, 'plugins'));
+    writeFileSync(join(plugin, 'scripts/crafthall-hq.mjs'), '');
+    writeFileSync(join(d, 'plugins/installed_plugins.json'), JSON.stringify({ plugins: { 'crafthall-hq@old': [{ installPath: plugin }] } }));
+    expect(findHq({ env: { CLAUDE_CONFIG_DIR: d, PATH: '' } })).toMatchObject({ via: 'plugin', args: [join(plugin, 'scripts/crafthall-hq.mjs')], label: 'Claude Code plugin crafthall-hq@old' });
+    const pathDir = join(d, 'path');
+    mkdirSync(pathDir);
+    writeFileSync(join(pathDir, 'crafthall-hq'), '');
+    expect(findHq({ env: { CLAUDE_CONFIG_DIR: join(d, 'none'), PATH: pathDir } })).toMatchObject({ via: 'path', command: join(pathDir, 'crafthall-hq') });
+  });
+
+  it('a plugin without .mcp.json falls back to scripts/crafthall.mjs (or the older crafthall-hq.mjs); a plugin entry without the script is passed over', () => {
     const d = temp();
     const a = join(d, 'a');
     const b = join(d, 'b');
