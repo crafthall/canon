@@ -22,6 +22,7 @@ Input: the change (`git diff` against the base branch, or the files you changed 
 1. **Find the product.** Read `docs/crafthall/canon/<id>/README.md` for the product whose code or topic the change touches. No hub: say so and point to the skill `project-init`; do not create one unasked.
 2. **List the pages the change made untrue** – one line each, `page – what is now wrong`:
    - a new or changed feature → `business-product/features/<slug>.md` (what it does, how it works, limits, how it is verified, history) and its row in `business-product/features/README.md`;
+   - when the hub has `business-product/use-cases.md`: the feature's `use-cases:` front matter and the Features line of each use case it names; a new outcome a user would name gets a new use case (next free id), one that no longer applies becomes `retired`;
    - a price or plan → `business-product/monetization.md`; a channel or campaign → `go-to-market.md` or `marketing.md`; a gate, release or scope → `roadmap.md`; a decision → a decision record in `architecture-engineering/decisions/` and its index;
    - architecture, data flow or a dependency → the `architecture-engineering/` page that describes it;
    - any other page whose sentence the change contradicts (search the hub for the names the change touched).

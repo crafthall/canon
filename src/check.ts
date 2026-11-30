@@ -17,14 +17,17 @@
  *  10. a project package.json in apps/ or libs/ that is not valid JSON, so its Nx tags cannot be read (`package-json`,
  *      reported as a problem, not a crash),
  *  11. an `upkeep` value in the front matter of <hubDir>/README.md other than active or paused (`front-matter`).
+ *  12. a use case page (business-product/use-cases.md) that disagrees with the `use-cases:` front matter of the feature
+ *      pages, or a built feature that names no use case (`use-case`; rules in use-cases.ts).
  * Pure: every read goes through a `HubSource` (or the callbacks of checkProduct / checkConsistency).
  */
 import { featureTableRows } from './readers.ts';
+import { featureUseCases, readUseCases, useCaseProblems } from './use-cases.ts';
 import { FEATURE_STATUSES, FRONT_MATTER_KEYS, HUB_DIR, PRODUCT_STATUSES, REQUIREMENTS, RESERVED_IDS, STAGES, STAGE_OF_STATUS, UPKEEP_STATES, WORKFLOW_PAGES, hubRootReadme, resolveHubDir, type Upkeep } from './model.ts';
 import { joinPath, type HubSource } from './source.ts';
 
 /** Rule ids of the structure check (stable: the `--json` contract carries them). */
-export const CHECK_RULES = ['layout', 'front-matter', 'link', 'lifecycle', 'status', 'feature', 'catalog', 'adr-index', 'app', 'topic', 'tagged-without-hub', 'reserved-id', 'hub-folder', 'package-json'] as const;
+export const CHECK_RULES = ['layout', 'front-matter', 'link', 'lifecycle', 'status', 'feature', 'catalog', 'adr-index', 'app', 'topic', 'tagged-without-hub', 'reserved-id', 'hub-folder', 'package-json', 'use-case'] as const;
 export type CheckRule = (typeof CHECK_RULES)[number];
 
 /** One problem of the structure check. `message` is the line the check prints; `file` the path it is about. */
@@ -64,6 +67,7 @@ export const LAYOUT: { files: ReadonlySet<string>; patterns: readonly RegExp[]; 
     'business-product/experiments.md',
     'business-product/features/README.md',
     'business-product/features/candidates.md',
+    'business-product/use-cases.md',
     'architecture-engineering/overview.md',
     'architecture-engineering/components-and-data-flows.md',
     'architecture-engineering/technology-stack.md',
@@ -249,6 +253,15 @@ export function checkConsistency(id: string, files: ReadonlySet<string>, { read,
     if (catalog && !listed.has(slug)) add('catalog', `${base}/${f}`, `${base}/${f}: not in the feature catalog (business-product/features/README.md)`);
   }
   for (const slug of listed) if (!has(`business-product/features/${slug}.md`)) add('catalog', `${base}/business-product/features/README.md`, `${base}/business-product/features/README.md: catalog row links ${slug}.md, which does not exist`);
+  // 2b. Use cases: business-product/use-cases.md and the `use-cases:` front matter of the feature pages agree.
+  if (has('business-product/use-cases.md')) {
+    const useCases = readUseCases(read('business-product/use-cases.md'));
+    const featureList = features.map((f) => {
+      const meta = frontKeys(read(f)) || {};
+      return { slug: (f.split('/').pop() as string).replace(/\.md$/, ''), status: meta.status, useCases: featureUseCases(meta['use-cases']) };
+    });
+    for (const p of useCaseProblems(useCases, featureList)) add('use-case', `${base}/${p.file}`, `${base}/${p.file}: ${p.message}`);
+  }
   // 3. Every decision record is in the decisions index.
   const index = has('architecture-engineering/decisions/README.md') ? read('architecture-engineering/decisions/README.md') : null;
   for (const f of [...files].filter((p) => /^architecture-engineering\/decisions\/\d{4}-[^/]+\.md$/.test(p))) {

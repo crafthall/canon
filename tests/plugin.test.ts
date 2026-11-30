@@ -143,7 +143,7 @@ describe('command arguments', () => {
   it('id, --all and --json: exit codes and output of canon check', () => {
     const one = run(['acme-ledger', '--root', drifted.root, '--today', FIXTURE_TODAY]);
     expect(one.code).toBe(1);
-    expect(one.out).toMatch(/^crafthall-canon check – 11 problem\(s\), 12 finding\(s\) \(acme-ledger\)$/m);
+    expect(one.out).toMatch(/^crafthall-canon check – 12 problem\(s\), 12 finding\(s\) \(acme-ledger\)$/m);
     const all = run(['--all', '--json', '--root', drifted.root, '--today', FIXTURE_TODAY]);
     expect(all.code).toBe(1);
     expect({ fixture: 'drifted', exitCode: all.code, ...contractView(JSON.parse(all.out) as HubReport) }).toEqual(drifted.expected);
@@ -217,7 +217,7 @@ describe('plugin name from the runtime (--plugin-name, CANON_PLUGIN_NAME)', () =
     const hq = capture(['--plugin-name', 'crafthall-hq', ...args]);
     expect(hq.code).toBe(base.code);
     expect(hq.out).toBe(base.out.replaceAll('crafthall-canon check', 'crafthall-hq canon-check'));
-    expect(hq.out).toMatch(/^crafthall-hq canon-check – 14 problem\(s\)/);
+    expect(hq.out).toMatch(/^crafthall-hq canon-check – 15 problem\(s\)/);
     expect(capture(args, { [PLUGIN_NAME_ENV]: 'crafthall-hq' })).toEqual(hq);
     // The flag wins over the environment.
     expect(capture(['--plugin-name', 'crafthall-hq', ...args], { [PLUGIN_NAME_ENV]: 'other-host' })).toEqual(hq);
@@ -255,7 +255,7 @@ describe('plugin name from the runtime (--plugin-name, CANON_PLUGIN_NAME)', () =
   it('the committed launcher passes --plugin-name through (separate process)', () => {
     const r = spawnSync(process.execPath, [join(PLUGIN, 'scripts', 'hub.mjs'), '--plugin-name', 'crafthall-hq', ...args], { encoding: 'utf8' });
     expect(r.status).toBe(1);
-    expect(r.stdout).toMatch(/^crafthall-hq canon-check – 14 problem\(s\), \d+ finding\(s\)/);
+    expect(r.stdout).toMatch(/^crafthall-hq canon-check – 15 problem\(s\), \d+ finding\(s\)/);
     const e = spawnSync(process.execPath, [join(PLUGIN, 'scripts', 'hub.mjs'), ...args], { encoding: 'utf8', env: { ...process.env, [PLUGIN_NAME_ENV]: 'crafthall-hq' } });
     expect(e.stdout).toBe(r.stdout);
   });

@@ -4,7 +4,7 @@
   "ok": false,
   "counts": {
     "products": 2,
-    "problems": 14,
+    "problems": 15,
     "findings": 13
   },
   "problems": [
@@ -37,6 +37,11 @@
       "rule": "feature",
       "file": "docs/crafthall/canon/acme-ledger/business-product/features/team-seats.md",
       "message": "docs/crafthall/canon/acme-ledger/business-product/features/team-seats.md: feature status \"shipped\" – use one of specified, building, built, partial, later, removed"
+    },
+    {
+      "rule": "use-case",
+      "file": "docs/crafthall/canon/acme-ledger/business-product/features/ledger-import.md",
+      "message": "docs/crafthall/canon/acme-ledger/business-product/features/ledger-import.md: feature \"built\" names no use case – add `use-cases: [<id>]` (ids in business-product/use-cases.md), or `use-cases: []` for a supporting capability"
     },
     {
       "rule": "adr-index",
