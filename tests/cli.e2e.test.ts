@@ -162,9 +162,27 @@ describe('hub CLI end to end in a clean repository', () => {
     expect(hub(dir, 'new').code).toBe(2);
     expect(hub(dir, 'new', 'x', '--bogus').code).toBe(2);
     expect(hub(dir, '--help').code).toBe(0);
+    // Operation feedback: the old product name is gone from the top-level errors.
+    expect(hub(dir).err.split('\n')[0]).toBe('canon – missing command');
+    expect(hub(dir, 'bogus').err.split('\n')[0]).toBe('canon – unknown command "bogus"');
     // A refusal (not a usage error) is exit 1 and writes nothing.
     const r = hub(dir, 'new', 'Bad_Id');
     expect([r.code, existsSync(join(dir, 'docs'))]).toEqual([1, false]);
+  });
+});
+
+describe('canon --version and the top-level crash wrapper', () => {
+  it('--version, -v and version print the package version on stdout and exit 0', () => {
+    const dir = cleanRepo();
+    const version = (JSON.parse(readFileSync(join(import.meta.dirname, '../package.json'), 'utf8')) as { version: string }).version;
+    for (const flag of ['--version', '-v', 'version']) expect(hub(dir, flag)).toEqual({ code: 0, out: `${version}\n`, err: '' });
+  });
+
+  it('an exception outside a command is one stderr line and exit 3, not a stack trace', async () => {
+    const { runCli, EXIT_INTERNAL } = await import('../src/cli');
+    const errs: string[] = [];
+    const code = runCli(['--version'], { log: () => { throw new Error('stdout closed'); }, err: (s) => errs.push(s) });
+    expect([code, errs]).toEqual([EXIT_INTERNAL, ['canon – internal error: stdout closed']]);
   });
 });
 

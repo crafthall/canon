@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * `hub` – the Crafthall Canon command line (bin of @crafthall/canon):
+ * `canon` – the Crafthall Canon command line (bin of @crafthall/canon):
  *   canon new <id> [--stage idea|validation|building|live] [--name "<Name>"] [--pitch "<one line>"] [--team <id>]
  *               [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]
  *   canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]
@@ -13,7 +13,7 @@
  * with its own labels and host-only options; the command line itself has none of them. `--today` (default: the real
  * date, UTC) is the date the experiments overdue rule compares `revisit-by` with – the core itself has no clock.
  */
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { legacyHubNotice, resolveHubDir, upkeepPausedNotice } from './model.ts';
@@ -34,7 +34,7 @@ export interface Io {
 export const USAGE_NEW = 'usage: canon new <id> [--stage idea|validation|building|live] [--name "<Name>"] [--pitch "<one line>"] [--team <id>] [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]';
 export const USAGE_CHECK = 'usage: canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]';
 export const USAGE_INIT = 'usage: canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]';
-const USAGE = `${USAGE_NEW}\n${USAGE_CHECK}\n${USAGE_INIT}`;
+const USAGE = `${USAGE_NEW}\n${USAGE_CHECK}\n${USAGE_INIT}\nusage: canon --version`;
 
 export interface CheckHostOptions extends Io {
   /** Repo root when `--root` is not given (default: the working directory). */
@@ -285,10 +285,19 @@ function init(argv: readonly string[], o: InitHostOptions): number {
   return summary.ok ? 0 : 1;
 }
 
-/** `hub <command> …`: returns the exit code. */
+/** The package version (`canon --version`): package.json sits one folder above src/ and dist/. */
+export function packageVersion(): string {
+  return (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
+}
+
+/** `canon <command> …`: returns the exit code. */
 export function main(argv: readonly string[], io: Io = {}): number {
   const [cmd, ...rest] = argv;
   const err = io.err ?? console.error;
+  if (cmd === '--version' || cmd === '-v' || cmd === 'version') {
+    (io.log ?? console.log)(packageVersion());
+    return 0;
+  }
   if (cmd === 'new') return runNew(rest, io);
   if (cmd === 'check') return runCheck(rest, io);
   if (cmd === 'init') return runInit(rest, io);
@@ -296,7 +305,7 @@ export function main(argv: readonly string[], io: Io = {}): number {
     (io.log ?? console.log)(USAGE);
     return 0;
   }
-  err(`hub – ${cmd ? `unknown command "${cmd}"` : 'missing command'}\n${USAGE}`);
+  err(`canon – ${cmd ? `unknown command "${cmd}"` : 'missing command'}\n${USAGE}`);
   return 2;
 }
 
@@ -307,4 +316,9 @@ const invoked = (() => {
     return false;
   }
 })();
-if (invoked) process.exitCode = main(process.argv.slice(2));
+/** `main` behind a top-level crash wrapper: an exception outside a command's own guard is one stderr line and exit 3, never a stack trace. */
+export function runCli(argv: readonly string[], io: Io = {}): number {
+  return guarded('canon', io.err ?? console.error, () => main(argv, io));
+}
+
+if (invoked) process.exitCode = runCli(process.argv.slice(2));

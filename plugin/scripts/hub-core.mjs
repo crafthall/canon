@@ -3,7 +3,7 @@
 /* eslint-disable */
 
 // src/cli.ts
-import { existsSync as existsSync3, mkdirSync as mkdirSync2, realpathSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { dirname as dirname3, join as join3, resolve as resolve2 } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -1749,7 +1749,8 @@ var USAGE_CHECK = "usage: canon check <id>|--all [--json] [--root <dir>] [--hub-
 var USAGE_INIT = "usage: canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]";
 var USAGE = `${USAGE_NEW}
 ${USAGE_CHECK}
-${USAGE_INIT}`;
+${USAGE_INIT}
+usage: canon --version`;
 var EXIT_INTERNAL = 3;
 function guarded(label, err, run) {
   try {
@@ -1937,9 +1938,16 @@ ${initUsage}`);
   else (summary.ok ? log : err)(formatInitSummary(summary, initLabel));
   return summary.ok ? 0 : 1;
 }
+function packageVersion() {
+  return JSON.parse(readFileSync3(new URL("../package.json", import.meta.url), "utf8")).version;
+}
 function main(argv, io = {}) {
   const [cmd, ...rest] = argv;
   const err = io.err ?? console.error;
+  if (cmd === "--version" || cmd === "-v" || cmd === "version") {
+    (io.log ?? console.log)(packageVersion());
+    return 0;
+  }
   if (cmd === "new") return runNew(rest, io);
   if (cmd === "check") return runCheck(rest, io);
   if (cmd === "init") return runInit(rest, io);
@@ -1947,7 +1955,7 @@ function main(argv, io = {}) {
     (io.log ?? console.log)(USAGE);
     return 0;
   }
-  err(`hub \u2013 ${cmd ? `unknown command "${cmd}"` : "missing command"}
+  err(`canon \u2013 ${cmd ? `unknown command "${cmd}"` : "missing command"}
 ${USAGE}`);
   return 2;
 }
@@ -1958,7 +1966,10 @@ var invoked = (() => {
     return false;
   }
 })();
-if (invoked) process.exitCode = main(process.argv.slice(2));
+function runCli(argv, io = {}) {
+  return guarded("canon", io.err ?? console.error, () => main(argv, io));
+}
+if (invoked) process.exitCode = runCli(process.argv.slice(2));
 
 // src/plugin-runner.ts
 var PLUGIN_NAME = "crafthall-canon";

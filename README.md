@@ -83,6 +83,7 @@ canon new <id> --stage idea|validation|building|live [--name "<Name>"] [--pitch 
         [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]
 canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]
 canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]
+canon --version
 ```
 
 - Exit codes: **0** OK (created, or no problem), **1** refused or problems found, **2** usage error, **3** internal error – an exception the command did not expect (a bug, a file it cannot read): one `… – internal error: …` line on stderr and no report on stdout, so it never reads as "problems found". A project `package.json` in `apps/` or `libs/` that is not valid JSON is not an internal error but a problem (rule `package-json`, exit 1), because the check can name the file and the fix.
