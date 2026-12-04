@@ -87,7 +87,7 @@ docs/crafthall/canon/<id>/
 
 ## App tags
 
-The hub README names the product's code folders (`app:` in its front matter and the "Primary app" row). Each named project in `apps/` or `libs/` carries the tag `product:<id>` in its `package.json` (`"nx": { "tags": ["product:<id>"] }`), and a project with that tag needs the hub `docs/crafthall/canon/<id>/`. `canon check` reports a named folder that does not exist, a named project without the tag (rule `app`), a tagged project without a hub (`tagged-without-hub`) and a `package.json` that is not valid JSON (`package-json`). The change-coupled check uses the same tags to find which product a code change belongs to.
+The hub README names the product's code folders (`app:` in its front matter and the "Primary app" row). Each named project in `apps/` or `libs/` carries the tag `product:<id>` in its `project.json` (`"tags": ["product:<id>"]`) or its `package.json` (`"nx": { "tags": ["product:<id>"] }`); as in Nx, the tags of both files count. A project with that tag needs the hub `docs/crafthall/canon/<id>/`. `canon new --app` writes the tags to `project.json` when the project has one and its `package.json` has no `"nx"` block, else to `package.json`. `canon check` reports a named folder that does not exist, a named project without the tag (rule `app`), a tagged project without a hub (`tagged-without-hub`) and a `package.json` or `project.json` that is not valid JSON (`package-json`). The change-coupled check uses the same tags to find which product a code change belongs to.
 
 ## Example front matter
 

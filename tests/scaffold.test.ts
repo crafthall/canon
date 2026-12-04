@@ -154,6 +154,32 @@ describe('planNew on an in-memory repo', () => {
     }
   });
 
+  it('--app tags a project.json-only project in project.json, and one with an "nx" block in package.json there (#8)', () => {
+    const j = (o: object) => JSON.stringify(o, null, 2) + '\n';
+    // project.json only, name from project.json.
+    const only = { 'apps/site/project.json': j({ name: 'web', tags: ['type:app'] }) };
+    let plan = planNew(memorySource(only), opts(['demo', '--app', 'web']), { today: '2026-11-27', template });
+    expect(plan.errors).toEqual([]);
+    let repo = apply(only, plan.actions as never);
+    expect(JSON.parse(repo['apps/site/project.json']).tags).toEqual(['type:app', 'product:demo', 'role:primary']);
+    expect(checkHub(memorySource(repo)).problems).toEqual([]);
+    // Both files, package.json without "nx": project.json gets the tags, package.json is left alone.
+    const both = { 'apps/web/package.json': j({ name: 'web' }), 'apps/web/project.json': j({ name: 'web', tags: [] }) };
+    plan = planNew(memorySource(both), opts(['demo', '--app', 'web']), { today: '2026-11-27', template });
+    repo = apply(both, plan.actions as never);
+    expect(repo['apps/web/package.json']).toBe(both['apps/web/package.json']);
+    expect(JSON.parse(repo['apps/web/project.json']).tags).toEqual(['product:demo', 'role:primary']);
+    // Both files, package.json with "nx": package.json gets them, as before.
+    const nx = { 'apps/web/package.json': j({ name: 'web', nx: {} }), 'apps/web/project.json': j({ name: 'web', tags: ['scope:a'] }) };
+    plan = planNew(memorySource(nx), opts(['demo', '--app', 'web']), { today: '2026-11-27', template });
+    repo = apply(nx, plan.actions as never);
+    expect(repo['apps/web/project.json']).toBe(nx['apps/web/project.json']);
+    expect(JSON.parse(repo['apps/web/package.json']).nx.tags).toEqual(['product:demo', 'role:primary']);
+    // A product tag in project.json still blocks another product.
+    const other = { 'apps/web/package.json': j({ name: 'web', nx: {} }), 'apps/web/project.json': j({ name: 'web', tags: ['product:ghost'] }) };
+    expect(planNew(memorySource(other), opts(['demo', '--app', 'web']), { template }).errors).toEqual(['--app web: apps/web is already tagged product:ghost – a project belongs to one product']);
+  });
+
   it('--plan moves the competition landscape appendix with the plan, gives it page keys and keeps the links between them', () => {
     const base = {
       'docs/business-plans/p/plan.md': '---\nid: p\nstatus: final\n---\n# P\n\nFull list: [landscape](competition-landscape.md#groups). Model: [m](model.json).\n',
