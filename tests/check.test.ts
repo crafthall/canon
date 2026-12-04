@@ -234,15 +234,34 @@ describe('checkHub through a HubSource', () => {
   it('tagged-without-hub, reserved-id and hub-folder; `only` scopes the check', () => {
     const src = memorySource({ ...base, 'apps/orphan/package.json': pkg(['type:app', 'product:ghost', 'role:primary']), 'docs/crafthall/canon/framework/README.md': hubReadme, 'docs/crafthall/canon/notes.txt': 'x' });
     expect(taggedProjects(src)).toEqual([
-      { dir: 'apps/has-hub', product: 'demo' },
-      { dir: 'apps/orphan', product: 'ghost' },
-      { dir: 'libs/demo-lib', product: 'demo' },
+      { dir: 'apps/has-hub', product: 'demo', file: 'apps/has-hub/package.json' },
+      { dir: 'apps/orphan', product: 'ghost', file: 'apps/orphan/package.json' },
+      { dir: 'libs/demo-lib', product: 'demo', file: 'libs/demo-lib/package.json' },
     ]);
     const { problems } = checkHub(src, { newCommand: 'npm run product:new --' });
     expect(rules(problems)).toEqual(['reserved-id', 'hub-folder', 'tagged-without-hub']);
     expect(problems[2].message).toBe('apps/orphan/package.json: tagged product:ghost, but docs/crafthall/canon/ghost/README.md does not exist – create it with npm run product:new -- ghost');
     expect(checkHub(src).problems[2].message).toMatch(/create it with canon new ghost$/);
     expect(checkHub(src, { only: 'demo' }).problems.map((p) => p.rule)).toEqual(['hub-folder']);
+  });
+
+  it('project.json: tags kept only in project.json count, are merged with package.json, and are named in the messages (#8)', () => {
+    const proj = (tags: string[]) => JSON.stringify({ name: 'x', tags });
+    const named = hubReadme.replace('[app](../../../../apps/has-hub/)', '[app](../../../../apps/has-hub/) [web](../../../../apps/web/)');
+    const tagged = { ...base, 'docs/crafthall/canon/demo/README.md': named, 'apps/web/project.json': proj(['type:app', 'product:demo']) };
+    expect(checkHub(memorySource(tagged))).toEqual({ products: 1, problems: [] });
+    // Union: the role in package.json, the product in project.json.
+    expect(checkHub(memorySource({ ...tagged, 'apps/web/package.json': pkg(['role:web']) })).problems).toEqual([]);
+    expect(taggedProjects(memorySource({ ...base, 'apps/orphan/project.json': proj(['product:ghost']) }))).toContainEqual({ dir: 'apps/orphan', product: 'ghost', file: 'apps/orphan/project.json' });
+    // In neither file: the problem names both.
+    const { problems } = checkHub(memorySource({ ...tagged, 'apps/web/project.json': proj(['type:app']), 'apps/web/package.json': pkg([]) }));
+    expect(problems).toEqual([
+      { rule: 'app', file: 'apps/web/package.json', message: 'apps/web/package.json, apps/web/project.json: named in docs/crafthall/canon/demo/README.md but has no "product:demo" Nx tag (add it to apps/web/package.json "nx": { "tags" } or apps/web/project.json "tags" – Canon docs, layout.md "App tags")' },
+    ]);
+    // Only project.json: the problem names it.
+    expect(checkHub(memorySource({ ...tagged, 'apps/web/project.json': proj([]) })).problems.map((p) => p.file)).toEqual(['apps/web/project.json']);
+    // A project.json that is not JSON is a package-json problem naming it.
+    expect(checkHub(memorySource({ ...tagged, 'apps/web/project.json': '{,' })).problems.map((p) => [p.rule, p.file])).toEqual([['package-json', 'apps/web/project.json']]);
   });
 
   it('reserved-id: the message names no host (no Spark, no Spark Hall)', () => {
@@ -255,9 +274,9 @@ describe('checkHub through a HubSource', () => {
     const named = hubReadme.replace('[app](../../../../apps/has-hub/)', '[app](../../../../apps/has-hub/) [web](../../../../apps/broken/)');
     const src = memorySource({ ...base, 'docs/crafthall/canon/demo/README.md': named, 'apps/broken/package.json': '{ "nx": { "tags": ["product:demo"] }, }', 'libs/bad/package.json': 'not json', 'apps/orphan/package.json': pkg(['product:ghost']) });
     expect(taggedProjects(src)).toEqual([
-      { dir: 'apps/has-hub', product: 'demo' },
-      { dir: 'apps/orphan', product: 'ghost' },
-      { dir: 'libs/demo-lib', product: 'demo' },
+      { dir: 'apps/has-hub', product: 'demo', file: 'apps/has-hub/package.json' },
+      { dir: 'apps/orphan', product: 'ghost', file: 'apps/orphan/package.json' },
+      { dir: 'libs/demo-lib', product: 'demo', file: 'libs/demo-lib/package.json' },
     ]);
     const { problems } = checkHub(src);
     expect(problems.map((p) => [p.rule, p.file])).toEqual([

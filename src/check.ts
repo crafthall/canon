@@ -14,7 +14,7 @@
  *      pages, decision records and the business plan are not compared (`topic`),
  *   9. a project in apps/ or libs/ tagged product:<id> without <hubDir>/<id>/README.md (`tagged-without-hub`), a
  *      product folder with a reserved name (`reserved-id`) and a stray file in <hubDir>/ (`hub-folder`),
- *  10. a project package.json in apps/ or libs/ that is not valid JSON, so its Nx tags cannot be read (`package-json`,
+ *  10. a project package.json or project.json in apps/ or libs/ that is not valid JSON, so its Nx tags cannot be read (`package-json`,
  *      reported as a problem, not a crash),
  *  11. an `upkeep` value in the front matter of <hubDir>/README.md other than active or paused (`front-matter`).
  *  12. a use case page (business-product/use-cases.md) that disagrees with the `use-cases:` front matter of the feature
@@ -214,9 +214,11 @@ export interface ConsistencyIO {
   read(path: string): string;
   /**
    * Nx tags of a project folder (e.g. apps/x), or null when the project does not exist. Throws a `ProjectJsonError`
-   * when its package.json is not valid JSON (reported as rule `package-json`).
+   * when its package.json or project.json is not valid JSON (reported as rule `package-json`).
    */
   appTags(appDir: string): string[] | null;
+  /** The project's files that hold Nx tags (`package.json`, `project.json`; default: package.json), named by an `app` problem. */
+  appFiles?(appDir: string): string[];
   base?: string;
 }
 
@@ -224,7 +226,7 @@ export interface ConsistencyIO {
  * Consistency problems of one product folder beyond the structure: lifecycle files, feature catalog, ADR index, app
  * tags and topic headings. `files` = paths relative to the folder.
  */
-export function checkConsistency(id: string, files: ReadonlySet<string>, { read, appTags, base = `${HUB_DIR}/${id}` }: ConsistencyIO): CheckProblem[] {
+export function checkConsistency(id: string, files: ReadonlySet<string>, { read, appTags, appFiles = () => ['package.json'], base = `${HUB_DIR}/${id}` }: ConsistencyIO): CheckProblem[] {
   const problems: CheckProblem[] = [];
   const add = (rule: CheckRule, file: string, message: string) => problems.push({ rule, file, message });
   const has = (p: string) => files.has(p);
@@ -285,7 +287,12 @@ export function checkConsistency(id: string, files: ReadonlySet<string>, { read,
         continue;
       }
       if (!tags) add('app', `${base}/README.md`, `${base}/README.md: names ${app}, which does not exist`);
-      else if (!tags.includes(`product:${id}`)) add('app', `${app}/package.json`, `${app}/package.json: named in ${base}/README.md but has no "product:${id}" Nx tag (add it to "nx": { "tags" } – Canon docs, layout.md "App tags")`);
+      else if (!tags.includes(`product:${id}`)) {
+        const files = appFiles(app);
+        // A package.json-only project keeps the fixed wording; with a project.json the line names each file.
+        const where = files.length && files.some((f) => f !== 'package.json') ? files.map((f) => (f === 'project.json' ? `${app}/project.json "tags"` : `${app}/package.json "nx": { "tags" }`)).join(' or ') : '"nx": { "tags" }';
+        add('app', `${app}/${files[0] || 'package.json'}`, `${(files.length ? files : ['package.json']).map((f) => `${app}/${f}`).join(', ')}: named in ${base}/README.md but has no "product:${id}" Nx tag (add it to ${where} – Canon docs, layout.md "App tags")`);
+      }
     }
   }
   // 5. One topic in one file: the same "## " heading as a main section of two pages. Feature pages, decision records and
@@ -340,39 +347,69 @@ export class ProjectJsonError extends Error {
 /** The `package-json` problem line (no parser detail: it differs between JavaScript engines, and the contract is fixed). */
 const packageJsonMessage = (file: string) => `${file}: not valid JSON – its Nx tags cannot be read; fix the file`;
 
+/** The files of a project that can hold Nx tags, in the order Nx reads them. */
+export const PROJECT_TAG_FILES = ['package.json', 'project.json'] as const;
+
 /**
- * Nx tags of a project (package.json "nx.tags"), or null when the project has no package.json. Throws a
- * `ProjectJsonError` when the package.json is not valid JSON.
+ * Nx tags of a project: the union of package.json "nx.tags" and project.json "tags" (Nx merges both), with the files
+ * that exist and the file each tag comes from (the first that has it). Null when the project has neither file. Throws a
+ * `ProjectJsonError` when one of them is not valid JSON.
+ */
+export const projectTagSources =
+  (source: HubSource) =>
+  (projectDir: string): { tags: string[]; files: string[]; from: Map<string, string> } | null => {
+    const files: string[] = [];
+    const from = new Map<string, string>();
+    for (const name of PROJECT_TAG_FILES) {
+      const file = joinPath(projectDir, name);
+      const text = source.read(file);
+      if (text == null) continue;
+      files.push(name);
+      let json: { nx?: { tags?: unknown }; tags?: unknown } | null;
+      try {
+        json = JSON.parse(text) as typeof json;
+      } catch {
+        throw new ProjectJsonError(file);
+      }
+      const tags = name === 'package.json' ? json?.nx?.tags : json?.tags;
+      if (Array.isArray(tags)) for (const t of tags) if (typeof t === 'string' && !from.has(t)) from.set(t, name);
+    }
+    return files.length ? { tags: [...from.keys()], files, from } : null;
+  };
+
+/**
+ * Nx tags of a project (package.json "nx.tags" and project.json "tags"), or null when the project has neither file.
+ * Throws a `ProjectJsonError` when one of them is not valid JSON.
  */
 export const projectTags =
   (source: HubSource) =>
-  (projectDir: string): string[] | null => {
-    const file = joinPath(projectDir, 'package.json');
-    const text = source.read(file);
-    if (text == null) return null;
-    let pkg: { nx?: { tags?: unknown } } | null;
-    try {
-      pkg = JSON.parse(text) as { nx?: { tags?: unknown } } | null;
-    } catch {
-      throw new ProjectJsonError(file);
-    }
-    const tags = pkg?.nx?.tags;
-    return Array.isArray(tags) ? (tags as string[]) : [];
-  };
+  (projectDir: string): string[] | null =>
+    projectTagSources(source)(projectDir)?.tags ?? null;
 
-/** Every project folder in apps/ and libs/ with its Nx tags (null: no package.json) or `broken` (package.json not JSON). */
-function projects(source: HubSource): { dir: string; tags: string[] | null; broken: boolean }[] {
-  const out: { dir: string; tags: string[] | null; broken: boolean }[] = [];
-  const tagsOf = projectTags(source);
+/** The project's existing tag files (package.json, project.json); [] when it has neither or one is not valid JSON. */
+const projectTagFiles = (source: HubSource) => (projectDir: string): string[] => {
+  try {
+    return projectTagSources(source)(projectDir)?.files ?? [];
+  } catch (e) {
+    if (e instanceof ProjectJsonError) return [];
+    throw e;
+  }
+};
+
+/** Every project folder in apps/ and libs/ with its Nx tags (null: no package.json or project.json) or `broken` (one is not JSON). */
+function projects(source: HubSource): { dir: string; tags: string[] | null; from: Map<string, string>; broken: string | null }[] {
+  const out: { dir: string; tags: string[] | null; from: Map<string, string>; broken: string | null }[] = [];
+  const tagsOf = projectTagSources(source);
   for (const area of ['apps', 'libs']) {
     if (!source.isDir(area)) continue;
     for (const d of source.list(area).sort()) {
       const dir = `${area}/${d}`;
       try {
-        out.push({ dir, tags: tagsOf(dir), broken: false });
+        const found = tagsOf(dir);
+        out.push({ dir, tags: found?.tags ?? null, from: found?.from ?? new Map(), broken: null });
       } catch (e) {
         if (!(e instanceof ProjectJsonError)) throw e;
-        out.push({ dir, tags: null, broken: true });
+        out.push({ dir, tags: null, from: new Map(), broken: e.file });
       }
     }
   }
@@ -380,12 +417,12 @@ function projects(source: HubSource): { dir: string; tags: string[] | null; brok
 }
 
 /**
- * Projects in apps/ and libs/ with a product:<id> tag: [{ dir, product }] (package.json "nx.tags"). A package.json
- * that is not valid JSON is skipped here; checkHub reports it as `package-json`.
+ * Projects in apps/ and libs/ with a product:<id> tag: [{ dir, product, file }] (package.json "nx.tags" or project.json
+ * "tags"; `file` = the one that has the tag). A package.json or project.json that is not valid JSON is skipped here; checkHub reports it as `package-json`.
  */
-export function taggedProjects(source: HubSource): { dir: string; product: string }[] {
-  const out: { dir: string; product: string }[] = [];
-  for (const { dir, tags } of projects(source)) for (const t of tags || []) if (t.startsWith('product:')) out.push({ dir, product: t.slice('product:'.length) });
+export function taggedProjects(source: HubSource): { dir: string; product: string; file: string }[] {
+  const out: { dir: string; product: string; file: string }[] = [];
+  for (const { dir, tags, from } of projects(source)) for (const t of tags || []) if (t.startsWith('product:')) out.push({ dir, product: t.slice('product:'.length), file: `${dir}/${from.get(t) || 'package.json'}` });
   return out;
 }
 
@@ -446,17 +483,16 @@ export function checkHub(source: HubSource, { hubDir = resolveHubDir((p) => sour
     };
     const existsHere = name === '_template' && template ? (p: string) => exists(p) || inTemplate(p) : exists;
     problems.push(...checkProduct(name, entries, { read, exists: existsHere, base: abs }));
-    if (!name.startsWith('_')) problems.push(...checkConsistency(name, new Set(entries.filter((e) => !e.dir).map((e) => e.path)), { read, appTags: projectTags(source), base: abs }));
+    if (!name.startsWith('_')) problems.push(...checkConsistency(name, new Set(entries.filter((e) => !e.dir).map((e) => e.path)), { read, appTags: projectTags(source), appFiles: projectTagFiles(source), base: abs }));
   }
   // A project tagged for a product needs that product's hub (the reverse – a hub naming an app – is checkConsistency).
-  for (const { dir, product } of taggedProjects(source)) {
+  for (const { product, file } of taggedProjects(source)) {
     if (only && product !== only) continue;
-    if (source.read(joinPath(hubDir, product, 'README.md')) == null) problems.push({ rule: 'tagged-without-hub', file: `${dir}/package.json`, message: `${dir}/package.json: tagged product:${product}, but ${hubDir}/${product}/README.md does not exist – create it with ${newCommand} ${product}` });
+    if (source.read(joinPath(hubDir, product, 'README.md')) == null) problems.push({ rule: 'tagged-without-hub', file, message: `${file}: tagged product:${product}, but ${hubDir}/${product}/README.md does not exist – create it with ${newCommand} ${product}` });
   }
   // A package.json that is not JSON hides its tags: reported once (a hub README naming the app may have reported it).
-  for (const { dir, broken } of projects(source)) {
-    const file = `${dir}/package.json`;
-    if (broken && !problems.some((p) => p.rule === 'package-json' && p.file === file)) problems.push({ rule: 'package-json', file, message: packageJsonMessage(file) });
+  for (const { broken: file } of projects(source)) {
+    if (file && !problems.some((p) => p.rule === 'package-json' && p.file === file)) problems.push({ rule: 'package-json', file, message: packageJsonMessage(file) });
   }
   return { products, problems };
 }

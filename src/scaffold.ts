@@ -174,22 +174,37 @@ export interface PlanNewOptions {
 interface AppProject {
   dir: string;
   names: string[];
-  pkg: { nx?: { tags?: unknown; [k: string]: unknown }; [k: string]: unknown };
+  /** Union of the tags in package.json "nx.tags" and project.json "tags" (Nx merges both). */
+  allTags: string[];
+  /** The file `--app` writes the tags to: project.json when the project has one and package.json has no "nx" block. */
+  file: 'package.json' | 'project.json';
+  /** The parsed target file and its text (the 2-space format check). */
+  json: { nx?: { tags?: unknown; [k: string]: unknown }; tags?: unknown; [k: string]: unknown };
   text: string;
 }
 
-/** Nx projects in apps/ (names = nx.name, package name, folder name). */
+type ProjectFile = AppProject['json'];
+const tagsIn = (json: ProjectFile | null, file: AppProject['file']): string[] => {
+  const tags = file === 'package.json' ? json?.nx?.tags : json?.tags;
+  return Array.isArray(tags) ? (tags as string[]) : [];
+};
+
+/** Nx projects in apps/ with a package.json or a project.json (names = project.json name, nx.name, package name, folder name). */
 function appProjects(source: HubSource): AppProject[] {
   if (!source.isDir('apps')) return [];
-  return source
-    .list('apps')
-    .sort()
-    .filter((d) => source.read(`apps/${d}/package.json`) != null)
-    .map((d) => {
-      const text = source.read(`apps/${d}/package.json`) as string;
-      const pkg = JSON.parse(text) as AppProject['pkg'];
-      return { dir: `apps/${d}`, names: [pkg.nx?.name as string | undefined, pkg.name as string | undefined, d].filter((x): x is string => !!x), pkg, text };
-    });
+  const out: AppProject[] = [];
+  for (const d of source.list('apps').sort()) {
+    const pkgText = source.read(`apps/${d}/package.json`);
+    const projText = source.read(`apps/${d}/project.json`);
+    if (pkgText == null && projText == null) continue;
+    const pkg = pkgText == null ? null : (JSON.parse(pkgText) as ProjectFile);
+    const proj = projText == null ? null : (JSON.parse(projText) as ProjectFile);
+    const file = proj && !pkg?.nx ? 'project.json' : 'package.json';
+    const names = [proj?.name as string | undefined, pkg?.nx?.name as string | undefined, pkg?.name as string | undefined, d].filter((x): x is string => !!x);
+    const allTags = [...new Set([...tagsIn(pkg, 'package.json'), ...tagsIn(proj, 'project.json')])];
+    out.push({ dir: `apps/${d}`, names, allTags, file, json: (file === 'project.json' ? proj : pkg) as ProjectFile, text: (file === 'project.json' ? projText : pkgText) as string });
+  }
+  return out;
 }
 
 /**
@@ -265,12 +280,12 @@ export function planNew(source: HubSource, opts: NewOptions, { today = new Date(
     if (!role) return errors.push(`--app ${project}: a second app needs its role – --app ${project}:<${ROLES.filter((r) => r !== 'primary').join('|')}>`);
     if (!(ROLES as readonly string[]).includes(role)) return errors.push(`--app ${project}: unknown role "${role}" – use one of ${ROLES.join(', ')}`);
     if (role === 'primary' && i > 0) return errors.push(`--app ${project}: only the first app is role:primary`);
-    const tags = Array.isArray(p.pkg.nx?.tags) ? (p.pkg.nx.tags as string[]) : [];
+    const tags = p.allTags;
     const other = tags.find((t) => t.startsWith('product:') && t !== `product:${id}`);
     if (other) return errors.push(`--app ${project}: ${p.dir} is already tagged ${other} – a project belongs to one product`);
     const oldRole = tags.find((t) => t.startsWith('role:') && t !== `role:${role}`);
     if (oldRole) return errors.push(`--app ${project}: ${p.dir} already has ${oldRole}`);
-    if (JSON.stringify(p.pkg, null, 2) + '\n' !== p.text) return errors.push(`--app ${project}: ${p.dir}/package.json is not in standard 2-space JSON format – add the tags product:${id} and role:${role} by hand`);
+    if (JSON.stringify(p.json, null, 2) + '\n' !== p.text) return errors.push(`--app ${project}: ${p.dir}/${p.file} is not in standard 2-space JSON format – add the tags product:${id} and role:${role} by hand`);
     if (apps.some((a) => a.dir === p.dir)) return errors.push(`--app ${project}: given twice`);
     apps.push({ ...p, project, role, tags });
     return undefined;
@@ -354,10 +369,12 @@ export function planNew(source: HubSource, opts: NewOptions, { today = new Date(
     }
   }
   for (const a of apps) {
-    const pkg = structuredClone(a.pkg);
-    pkg.nx = pkg.nx || {};
-    pkg.nx.tags = [...a.tags.filter((t) => t !== `product:${id}` && t !== `role:${a.role}`), `product:${id}`, `role:${a.role}`];
-    actions.push({ kind: 'edit', path: `${a.dir}/package.json`, text: JSON.stringify(pkg, null, 2) + '\n', note: `Nx tags product:${id}, role:${a.role}` });
+    const json = structuredClone(a.json);
+    const own = tagsIn(json, a.file).filter((t) => t !== `product:${id}` && t !== `role:${a.role}`);
+    const tags = [...own, `product:${id}`, `role:${a.role}`];
+    if (a.file === 'project.json') json.tags = tags;
+    else json.nx = { ...(json.nx || {}), tags };
+    actions.push({ kind: 'edit', path: `${a.dir}/${a.file}`, text: JSON.stringify(json, null, 2) + '\n', note: `Nx tags product:${id}, role:${a.role}` });
   }
   return { errors: [], actions, summary: { id, name, dir, status, stageLabel, pages: [...present].sort(), apps: apps.map((a) => ({ dir: a.dir, role: a.role })), plan: plan?.id || null } };
 }

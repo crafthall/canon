@@ -918,7 +918,7 @@ var REQUIREMENT_FILES = {
 };
 var SHARED_HEADINGS = /* @__PURE__ */ new Set(["changelog", "sources", "history"]);
 var normHeading = (h) => h.toLowerCase().replace(/^\d+[a-z]?[.)]?\s*/, "").replace(/[`*_]/g, "").replace(/\s*\(.*\)\s*$/, "").trim();
-function checkConsistency(id, files, { read, appTags, base = `${HUB_DIR}/${id}` }) {
+function checkConsistency(id, files, { read, appTags, appFiles = () => ["package.json"], base = `${HUB_DIR}/${id}` }) {
   const problems = [];
   const add = (rule, file, message) => problems.push({ rule, file, message });
   const has = (p) => files.has(p);
@@ -973,7 +973,11 @@ function checkConsistency(id, files, { read, appTags, base = `${HUB_DIR}/${id}` 
         continue;
       }
       if (!tags) add("app", `${base}/README.md`, `${base}/README.md: names ${app}, which does not exist`);
-      else if (!tags.includes(`product:${id}`)) add("app", `${app}/package.json`, `${app}/package.json: named in ${base}/README.md but has no "product:${id}" Nx tag (add it to "nx": { "tags" } \u2013 Canon docs, layout.md "App tags")`);
+      else if (!tags.includes(`product:${id}`)) {
+        const files2 = appFiles(app);
+        const where = files2.length && files2.some((f) => f !== "package.json") ? files2.map((f) => f === "project.json" ? `${app}/project.json "tags"` : `${app}/package.json "nx": { "tags" }`).join(" or ") : '"nx": { "tags" }';
+        add("app", `${app}/${files2[0] || "package.json"}`, `${(files2.length ? files2 : ["package.json"]).map((f) => `${app}/${f}`).join(", ")}: named in ${base}/README.md but has no "product:${id}" Nx tag (add it to ${where} \u2013 Canon docs, layout.md "App tags")`);
+      }
     }
   }
   const pages = [...files].filter((p) => p.endsWith(".md") && !/^business-product\/features\/|^architecture-engineering\/decisions\/|^business-product\/business-plan\.md$/.test(p));
@@ -1017,31 +1021,50 @@ var ProjectJsonError = class extends Error {
   }
 };
 var packageJsonMessage = (file) => `${file}: not valid JSON \u2013 its Nx tags cannot be read; fix the file`;
-var projectTags = (source) => (projectDir) => {
-  const file = joinPath(projectDir, "package.json");
-  const text = source.read(file);
-  if (text == null) return null;
-  let pkg;
-  try {
-    pkg = JSON.parse(text);
-  } catch {
-    throw new ProjectJsonError(file);
+var PROJECT_TAG_FILES = ["package.json", "project.json"];
+var projectTagSources = (source) => (projectDir) => {
+  const files = [];
+  const from = /* @__PURE__ */ new Map();
+  for (const name of PROJECT_TAG_FILES) {
+    const file = joinPath(projectDir, name);
+    const text = source.read(file);
+    if (text == null) continue;
+    files.push(name);
+    let json;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new ProjectJsonError(file);
+    }
+    const tags = name === "package.json" ? json?.nx?.tags : json?.tags;
+    if (Array.isArray(tags)) {
+      for (const t of tags) if (typeof t === "string" && !from.has(t)) from.set(t, name);
+    }
   }
-  const tags = pkg?.nx?.tags;
-  return Array.isArray(tags) ? tags : [];
+  return files.length ? { tags: [...from.keys()], files, from } : null;
+};
+var projectTags = (source) => (projectDir) => projectTagSources(source)(projectDir)?.tags ?? null;
+var projectTagFiles = (source) => (projectDir) => {
+  try {
+    return projectTagSources(source)(projectDir)?.files ?? [];
+  } catch (e) {
+    if (e instanceof ProjectJsonError) return [];
+    throw e;
+  }
 };
 function projects(source) {
   const out = [];
-  const tagsOf = projectTags(source);
+  const tagsOf = projectTagSources(source);
   for (const area of ["apps", "libs"]) {
     if (!source.isDir(area)) continue;
     for (const d of source.list(area).sort()) {
       const dir = `${area}/${d}`;
       try {
-        out.push({ dir, tags: tagsOf(dir), broken: false });
+        const found = tagsOf(dir);
+        out.push({ dir, tags: found?.tags ?? null, from: found?.from ?? /* @__PURE__ */ new Map(), broken: null });
       } catch (e) {
         if (!(e instanceof ProjectJsonError)) throw e;
-        out.push({ dir, tags: null, broken: true });
+        out.push({ dir, tags: null, from: /* @__PURE__ */ new Map(), broken: e.file });
       }
     }
   }
@@ -1049,7 +1072,7 @@ function projects(source) {
 }
 function taggedProjects(source) {
   const out = [];
-  for (const { dir, tags } of projects(source)) for (const t of tags || []) if (t.startsWith("product:")) out.push({ dir, product: t.slice("product:".length) });
+  for (const { dir, tags, from } of projects(source)) for (const t of tags || []) if (t.startsWith("product:")) out.push({ dir, product: t.slice("product:".length), file: `${dir}/${from.get(t) || "package.json"}` });
   return out;
 }
 function hubUpkeep(source, hubDir) {
@@ -1087,15 +1110,14 @@ function checkHub(source, { hubDir = resolveHubDir((p) => source.isDir(p)).hubDi
     };
     const existsHere = name === "_template" && template ? (p) => exists(p) || inTemplate(p) : exists;
     problems.push(...checkProduct(name, entries, { read, exists: existsHere, base: abs }));
-    if (!name.startsWith("_")) problems.push(...checkConsistency(name, new Set(entries.filter((e) => !e.dir).map((e) => e.path)), { read, appTags: projectTags(source), base: abs }));
+    if (!name.startsWith("_")) problems.push(...checkConsistency(name, new Set(entries.filter((e) => !e.dir).map((e) => e.path)), { read, appTags: projectTags(source), appFiles: projectTagFiles(source), base: abs }));
   }
-  for (const { dir, product } of taggedProjects(source)) {
+  for (const { product, file } of taggedProjects(source)) {
     if (only && product !== only) continue;
-    if (source.read(joinPath(hubDir, product, "README.md")) == null) problems.push({ rule: "tagged-without-hub", file: `${dir}/package.json`, message: `${dir}/package.json: tagged product:${product}, but ${hubDir}/${product}/README.md does not exist \u2013 create it with ${newCommand} ${product}` });
+    if (source.read(joinPath(hubDir, product, "README.md")) == null) problems.push({ rule: "tagged-without-hub", file, message: `${file}: tagged product:${product}, but ${hubDir}/${product}/README.md does not exist \u2013 create it with ${newCommand} ${product}` });
   }
-  for (const { dir, broken } of projects(source)) {
-    const file = `${dir}/package.json`;
-    if (broken && !problems.some((p) => p.rule === "package-json" && p.file === file)) problems.push({ rule: "package-json", file, message: packageJsonMessage(file) });
+  for (const { broken: file } of projects(source)) {
+    if (file && !problems.some((p) => p.rule === "package-json" && p.file === file)) problems.push({ rule: "package-json", file, message: packageJsonMessage(file) });
   }
   return { products, problems };
 }
@@ -1258,13 +1280,25 @@ var titleCase = (id) => id.split("-").map((w) => w.charAt(0).toUpperCase() + w.s
 function subSource(source, prefix) {
   return { read: (p) => source.read(joinPath(prefix, p)), list: (p) => source.list(joinPath(prefix, p)), isDir: (p) => source.isDir(joinPath(prefix, p)) };
 }
+var tagsIn = (json, file) => {
+  const tags = file === "package.json" ? json?.nx?.tags : json?.tags;
+  return Array.isArray(tags) ? tags : [];
+};
 function appProjects(source) {
   if (!source.isDir("apps")) return [];
-  return source.list("apps").sort().filter((d) => source.read(`apps/${d}/package.json`) != null).map((d) => {
-    const text = source.read(`apps/${d}/package.json`);
-    const pkg = JSON.parse(text);
-    return { dir: `apps/${d}`, names: [pkg.nx?.name, pkg.name, d].filter((x) => !!x), pkg, text };
-  });
+  const out = [];
+  for (const d of source.list("apps").sort()) {
+    const pkgText = source.read(`apps/${d}/package.json`);
+    const projText = source.read(`apps/${d}/project.json`);
+    if (pkgText == null && projText == null) continue;
+    const pkg = pkgText == null ? null : JSON.parse(pkgText);
+    const proj = projText == null ? null : JSON.parse(projText);
+    const file = proj && !pkg?.nx ? "project.json" : "package.json";
+    const names = [proj?.name, pkg?.nx?.name, pkg?.name, d].filter((x) => !!x);
+    const allTags = [.../* @__PURE__ */ new Set([...tagsIn(pkg, "package.json"), ...tagsIn(proj, "project.json")])];
+    out.push({ dir: `apps/${d}`, names, allTags, file, json: file === "project.json" ? proj : pkg, text: file === "project.json" ? projText : pkgText });
+  }
+  return out;
 }
 function hubRootReadmeText() {
   return "---\nupkeep: active\n---\n\n# Crafthall Canon\n\nOne folder per product, kept current in every change (Crafthall Canon, `@crafthall/canon`); set `upkeep: paused` above to stop updating the pages and keep them, `upkeep: active` to resume.\n";
@@ -1322,12 +1356,12 @@ function planNew(source, opts, { today = (/* @__PURE__ */ new Date()).toISOStrin
     if (!role) return errors.push(`--app ${project}: a second app needs its role \u2013 --app ${project}:<${ROLES.filter((r) => r !== "primary").join("|")}>`);
     if (!ROLES.includes(role)) return errors.push(`--app ${project}: unknown role "${role}" \u2013 use one of ${ROLES.join(", ")}`);
     if (role === "primary" && i > 0) return errors.push(`--app ${project}: only the first app is role:primary`);
-    const tags = Array.isArray(p.pkg.nx?.tags) ? p.pkg.nx.tags : [];
+    const tags = p.allTags;
     const other = tags.find((t) => t.startsWith("product:") && t !== `product:${id}`);
     if (other) return errors.push(`--app ${project}: ${p.dir} is already tagged ${other} \u2013 a project belongs to one product`);
     const oldRole = tags.find((t) => t.startsWith("role:") && t !== `role:${role}`);
     if (oldRole) return errors.push(`--app ${project}: ${p.dir} already has ${oldRole}`);
-    if (JSON.stringify(p.pkg, null, 2) + "\n" !== p.text) return errors.push(`--app ${project}: ${p.dir}/package.json is not in standard 2-space JSON format \u2013 add the tags product:${id} and role:${role} by hand`);
+    if (JSON.stringify(p.json, null, 2) + "\n" !== p.text) return errors.push(`--app ${project}: ${p.dir}/${p.file} is not in standard 2-space JSON format \u2013 add the tags product:${id} and role:${role} by hand`);
     if (apps.some((a) => a.dir === p.dir)) return errors.push(`--app ${project}: given twice`);
     apps.push({ ...p, project, role, tags });
     return void 0;
@@ -1408,10 +1442,12 @@ ${plan.appendix != null ? `  ['${appendixFrom}', '${appendixTo}'],
     }
   }
   for (const a of apps) {
-    const pkg = structuredClone(a.pkg);
-    pkg.nx = pkg.nx || {};
-    pkg.nx.tags = [...a.tags.filter((t) => t !== `product:${id}` && t !== `role:${a.role}`), `product:${id}`, `role:${a.role}`];
-    actions.push({ kind: "edit", path: `${a.dir}/package.json`, text: JSON.stringify(pkg, null, 2) + "\n", note: `Nx tags product:${id}, role:${a.role}` });
+    const json = structuredClone(a.json);
+    const own = tagsIn(json, a.file).filter((t) => t !== `product:${id}` && t !== `role:${a.role}`);
+    const tags = [...own, `product:${id}`, `role:${a.role}`];
+    if (a.file === "project.json") json.tags = tags;
+    else json.nx = { ...json.nx || {}, tags };
+    actions.push({ kind: "edit", path: `${a.dir}/${a.file}`, text: JSON.stringify(json, null, 2) + "\n", note: `Nx tags product:${id}, role:${a.role}` });
   }
   return { errors: [], actions, summary: { id, name, dir, status, stageLabel, pages: [...present].sort(), apps: apps.map((a) => ({ dir: a.dir, role: a.role })), plan: plan?.id || null } };
 }
