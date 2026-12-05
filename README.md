@@ -86,6 +86,7 @@ canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-a
 canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--write] [--json]
 canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]
 canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]
+canon view <id>|--all [--port <n>] [--host <address>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]
 canon --version
 ```
 
@@ -116,6 +117,11 @@ canon --version
 - `canon build` (`src/static-view.ts`, #223) writes the hub as one static HTML file: features, decisions and changelog per product.
   - It has no script and no external resource, so it opens from disk, a mail attachment or a CI artifact.
   - A test compares its lists with the `--json` report.
+- `canon view` (`src/view-node.ts`, #223) serves the same page on this machine, by default at http://127.0.0.1:4321/, and reloads it in the browser when a file of the hub changes.
+  - Every request renders the page again from disk.
+  - A poll of the hub folder finds a change and sends `reload` to every open page over server-sent events. The poll looks at file names, sizes and modification times, every 400 ms.
+  - A chip in the corner says `live`, or `disconnected` when the server has stopped.
+  - It listens on 127.0.0.1 and answers only local Host names. It never writes a file. Ctrl+C stops it.
 
 ## Tests
 

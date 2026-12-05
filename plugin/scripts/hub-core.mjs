@@ -4,8 +4,8 @@
 
 // src/cli.ts
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync, writeFileSync as writeFileSync2 } from "node:fs";
-import { dirname as dirname3, join as join3, resolve as resolve2 } from "node:path";
+import { existsSync as existsSync4, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { dirname as dirname3, join as join4, resolve as resolve2 } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // src/model.ts
@@ -2023,12 +2023,133 @@ function renderStaticHub(h) {
     `<style>${CSS.trim()}</style>`,
     "</head><body><main>",
     `<h1>${escapeHtml(title)}</h1>`,
-    `<p class="meta">Built by canon build from <code>${escapeHtml(h.hubDir)}</code> on ${escapeHtml(h.generated)} \xB7 ${h.products.length} product${h.products.length === 1 ? "" : "s"} \xB7 ${h.problems ? `${h.problems} check problem${h.problems === 1 ? "" : "s"} \u2013 run canon check` : "canon check: no problem"}</p>`,
+    `<p class="meta">${h.by === "canon view" ? "Live from" : "Built by canon build from"} <code>${escapeHtml(h.hubDir)}</code> on ${escapeHtml(h.generated)} \xB7 ${h.products.length} product${h.products.length === 1 ? "" : "s"} \xB7 ${h.problems ? `${h.problems} check problem${h.problems === 1 ? "" : "s"} \u2013 run canon check` : "canon check: no problem"}</p>`,
     h.products.length > 1 ? `<nav>${h.products.map((p) => `<a href="#${escapeHtml(p.id)}">${escapeHtml(p.name)}</a>`).join("")}</nav>` : "",
     ...h.products.map(product),
     "</main></body></html>",
     ""
   ].join("\n");
+}
+var LIVE_EVENTS_PATH = "/__canon/events";
+function withLiveReload(html, eventsPath = LIVE_EVENTS_PATH) {
+  const script = `<div id="canon-live" style="position:fixed;right:12px;bottom:12px;padding:2px 10px;border-radius:999px;font:12px system-ui,sans-serif;background:#e6f4ea;color:#137333">live</div><script>(()=>{const chip=document.getElementById('canon-live');const es=new EventSource(${JSON.stringify(eventsPath)});es.onopen=()=>{chip.textContent='live';chip.style.background='#e6f4ea';chip.style.color='#137333'};es.onerror=()=>{chip.textContent='disconnected \u2013 is canon view still running?';chip.style.background='#fce8e6';chip.style.color='#a50e0e'};es.onmessage=(e)=>{if(e.data==='reload'){const y=scrollY;sessionStorage.setItem('canon-view-scroll',String(y));location.reload()}};const y=Number(sessionStorage.getItem('canon-view-scroll'));if(y){sessionStorage.removeItem('canon-view-scroll');scrollTo(0,y)}})();</script>`;
+  const at = html.lastIndexOf("</body>");
+  return at < 0 ? html + script : html.slice(0, at) + script + html.slice(at);
+}
+
+// src/view-node.ts
+import { createServer } from "node:http";
+import { existsSync as existsSync3, readdirSync as readdirSync3, statSync as statSync3 } from "node:fs";
+import { join as join3 } from "node:path";
+function hubSignature(dir) {
+  const out = [];
+  const walk = (d, rel) => {
+    let names;
+    try {
+      names = readdirSync3(d).sort();
+    } catch {
+      return;
+    }
+    for (const n of names) {
+      if (n === ".git" || n === "node_modules") continue;
+      const p = join3(d, n);
+      let st;
+      try {
+        st = statSync3(p);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) walk(p, `${rel}${n}/`);
+      else out.push(`${rel}${n}	${st.size}	${st.mtimeMs}`);
+    }
+  };
+  if (existsSync3(dir)) walk(dir, "");
+  return out.join("\n");
+}
+var LOCAL_HOSTS = /* @__PURE__ */ new Set(["127.0.0.1", "localhost", "[::1]"]);
+function startView(o) {
+  const host = o.host ?? "127.0.0.1";
+  const log = o.log ?? (() => {
+  });
+  const clients = /* @__PURE__ */ new Set();
+  const page = () => {
+    const today = o.today ?? (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    try {
+      const model = staticHub(nodeSource(o.root), { hubDir: o.hubDir, only: o.only, today, generated: today, template: nodeSource(BUNDLED_TEMPLATE_DIR) });
+      if (!model.products.length) return { status: 404, html: withLiveReload(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>No product</title></head><body><p>No product folder in ${escapeHtml(o.hubDir)}${o.only ? ` named ${escapeHtml(o.only)}` : ""} yet. This page reloads when one appears.</p></body></html>`) };
+      return { status: 200, html: withLiveReload(renderStaticHub({ ...model, by: "canon view" })) };
+    } catch (e) {
+      return { status: 500, html: withLiveReload(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>canon view \u2013 error</title></head><body><p>The hub could not be read: ${escapeHtml(e instanceof Error ? e.message : String(e))}</p></body></html>`) };
+    }
+  };
+  const allowed = (req) => {
+    const h = String(req.headers.host ?? "").replace(/:\d+$/, "");
+    return LOCAL_HOSTS.has(h) || h === host;
+  };
+  const server = createServer((req, res) => {
+    if (!allowed(req)) {
+      res.writeHead(403, { "content-type": "text/plain; charset=utf-8" }).end("canon view answers only on this machine\n");
+      return;
+    }
+    const path = (req.url ?? "/").split("?")[0];
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.writeHead(405, { allow: "GET, HEAD" }).end();
+      return;
+    }
+    if (path === LIVE_EVENTS_PATH) {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+      res.write(": connected\n\n");
+      clients.add(res);
+      req.on("close", () => clients.delete(res));
+      return;
+    }
+    if (path === "/" || path === "/index.html") {
+      const { status, html } = page();
+      res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      res.end(req.method === "HEAD" ? void 0 : html);
+      return;
+    }
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" }).end("not found\n");
+  });
+  const hubAbs = join3(o.root, ...o.hubDir.split("/"));
+  let last = hubSignature(hubAbs);
+  const timer = setInterval(() => {
+    const now = hubSignature(hubAbs);
+    if (now === last) return;
+    last = now;
+    for (const c of clients) c.write("data: reload\n\n");
+    log(`hub changed \u2013 reloading ${clients.size} open page${clients.size === 1 ? "" : "s"}`);
+  }, o.intervalMs ?? 400);
+  const ping = setInterval(() => {
+    for (const c of clients) c.write(": ping\n\n");
+  }, 15e3);
+  timer.unref();
+  ping.unref();
+  return new Promise((resolveStart, rejectStart) => {
+    server.once("error", (e) => {
+      clearInterval(timer);
+      clearInterval(ping);
+      rejectStart(e);
+    });
+    server.listen(o.port ?? 4321, host, () => {
+      const addr = server.address();
+      const port = typeof addr === "object" && addr ? addr.port : o.port ?? 4321;
+      const shown = host.includes(":") ? `[${host}]` : host;
+      resolveStart({
+        url: `http://${shown}:${port}/`,
+        port,
+        viewers: () => clients.size,
+        close: () => new Promise((done) => {
+          clearInterval(timer);
+          clearInterval(ping);
+          for (const c of clients) c.end();
+          clients.clear();
+          server.close(() => done());
+          server.closeAllConnections?.();
+        })
+      });
+    });
+  });
 }
 
 // src/init.ts
@@ -2185,12 +2306,14 @@ var USAGE_INIT = "usage: canon init <id> [the canon new options] [--json] [--hq 
 var USAGE_EVIDENCE = "usage: canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]";
 var USAGE_PROPOSE = 'usage: canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--today <YYYY-MM-DD>] [--write] [--json] [--root <dir>]';
 var USAGE_BUILD = "usage: canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]";
+var USAGE_VIEW = "usage: canon view <id>|--all [--port <n>] [--host <address>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]";
 var USAGE = `${USAGE_NEW}
 ${USAGE_CHECK}
 ${USAGE_INIT}
 ${USAGE_EVIDENCE}
 ${USAGE_PROPOSE}
 ${USAGE_BUILD}
+${USAGE_VIEW}
 usage: canon --version`;
 var EXIT_INTERNAL = 3;
 function guarded(label, err, run) {
@@ -2242,7 +2365,7 @@ function check(argv, { root: defaultRoot = process.cwd(), label = "canon check",
   if (only && all) return fail("give a product id or --all, not both");
   if (!only && !all) return fail("missing <id> or --all");
   if (hubDir == null) hubDir = hubDirOf(root, label, err);
-  if (only && !existsSync3(join3(root, hubDir, only))) {
+  if (only && !existsSync4(join4(root, hubDir, only))) {
     err(`${label} \u2013 no product folder ${hubDir}/${only} (${usage})`);
     return 2;
   }
@@ -2367,7 +2490,7 @@ ${initUsage}`);
     files: o.ports?.files ?? (() => listRepoFiles(root)),
     source: () => nodeSource(root),
     write: (p, text) => {
-      const f = join3(root, p);
+      const f = join4(root, p);
       mkdirSync2(dirname3(f), { recursive: true });
       writeFileSync2(f, text);
     },
@@ -2420,13 +2543,13 @@ function runEvidence(argv, o = {}) {
     if (!id) return fail("missing <id>");
     if (!results) return fail("missing --results <junit.xml>");
     const hubDir = hubDirOf(root, label, err);
-    const page = join3(root, hubDir, id, "business-product", "use-cases.md");
-    if (!existsSync3(page)) {
+    const page = join4(root, hubDir, id, "business-product", "use-cases.md");
+    if (!existsSync4(page)) {
       err(`${label} \u2013 ${hubDir}/${id} has no business-product/use-cases.md: no use case to show evidence for (${USAGE_EVIDENCE})`);
       return 2;
     }
     const file = resolve2(root, results);
-    if (!existsSync3(file)) return fail(`no results file ${results}`);
+    if (!existsSync4(file)) return fail(`no results file ${results}`);
     const run = readJUnit(readFileSync3(file, "utf8"));
     if (!run.tests.length) return fail(`${results} holds no JUnit test case`);
     if (runRev) run.revision = runRev;
@@ -2505,7 +2628,7 @@ function runPropose(argv, o = {}) {
       else log(formatProposal(proposal).join("\n"));
       return asks.length ? 1 : 0;
     }
-    for (const d of proposal.deltas) writeFileSync2(join3(root, d.file), d.after);
+    for (const d of proposal.deltas) writeFileSync2(join4(root, d.file), d.after);
     const after = checkChangeCoupled({ files: filesAfter(files, proposal), projects: projects2, hubDir });
     const problems = changeCoupledProblems(after, hubDir);
     if (json) log(JSON.stringify({ schemaVersion: 1, ok: after.ok, written: proposal.deltas.map((d) => d.file), products: proposal.products, coupling: after }, null, 2));
@@ -2553,13 +2676,72 @@ function runBuild(argv, o = {}) {
     if (only && all) return fail("give a product id or --all, not both");
     if (!only && !all) return fail("missing <id> or --all");
     if (hubDir == null) hubDir = hubDirOf(root, label, err);
-    if (only && !existsSync3(join3(root, hubDir, only))) return fail(`no product folder ${hubDir}/${only}`);
+    if (only && !existsSync4(join4(root, hubDir, only))) return fail(`no product folder ${hubDir}/${only}`);
     const model = staticHub(nodeSource(root), { hubDir, only, today, generated: today, template: nodeSource(BUNDLED_TEMPLATE_DIR) });
     if (!model.products.length) return fail(`no product folder in ${hubDir}`);
     const file = resolve2(root, out);
     mkdirSync2(dirname3(file), { recursive: true });
     writeFileSync2(file, renderStaticHub(model));
     log(`${label} \u2013 wrote ${file} (${model.products.length} product${model.products.length === 1 ? "" : "s"}, ${model.products.reduce((n, p) => n + p.features.length, 0)} features, ${model.products.reduce((n, p) => n + p.decisions.length, 0)} decisions); open it in a browser, no server needed`);
+    return 0;
+  });
+}
+function runView(argv, o = {}) {
+  const err = o.err ?? console.error;
+  const log = o.log ?? console.log;
+  const label = "canon view";
+  return guarded(label, err, () => {
+    let only = null;
+    let all = false;
+    let port = 4321;
+    let host = "127.0.0.1";
+    let root = o.root ?? process.cwd();
+    let hubDir = null;
+    let today;
+    const fail = (msg) => {
+      err(`${label} \u2013 ${msg} (${USAGE_VIEW})`);
+      return 2;
+    };
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === "--all") all = true;
+      else if (["--port", "--host", "--root", "--hub-dir", "--today"].includes(a)) {
+        const v = argv[++i];
+        if (v == null || v.startsWith("--")) return fail(`${a} needs a value`);
+        if (a === "--port") {
+          if (!/^\d+$/.test(v) || Number(v) > 65535) return fail(`--port must be a number 0\u201365535, got "${v}"`);
+          port = Number(v);
+        } else if (a === "--host") host = v;
+        else if (a === "--root") root = resolve2(v);
+        else if (a === "--hub-dir") hubDir = v.replace(/\/+$/, "");
+        else {
+          if (!isIsoDate(v)) return fail(`--today must be a date YYYY-MM-DD, got "${v}"`);
+          today = v;
+        }
+      } else if (a.startsWith("--")) return fail(`unknown option ${a}`);
+      else if (only == null) only = a;
+      else return fail(`unexpected argument "${a}"`);
+    }
+    if (only && all) return fail("give a product id or --all, not both");
+    if (!only && !all) return fail("missing <id> or --all");
+    if (hubDir == null) hubDir = hubDirOf(root, label, err);
+    if (only && !existsSync4(join4(root, hubDir, only))) return fail(`no product folder ${hubDir}/${only}`);
+    if (!existsSync4(join4(root, hubDir))) return fail(`no hub folder ${hubDir}`);
+    startView({ root, hubDir, only, today, port, host, intervalMs: o.intervalMs, log: (l) => log(`${label} \u2013 ${l}`) }).then(
+      (view) => {
+        log(`${label} \u2013 ${only ? `${only}` : "every product"} at ${view.url} \u2013 reloads when ${hubDir} changes; Ctrl+C to stop`);
+        const stop = () => void view.close().then(() => process.exit(0));
+        if (!o.started) {
+          process.once("SIGINT", stop);
+          process.once("SIGTERM", stop);
+        }
+        o.started?.(view);
+      },
+      (e) => {
+        err(`${label} \u2013 cannot listen on ${host}:${port}: ${e.code === "EADDRINUSE" ? "the port is in use \u2013 pass --port <n>" : e.message}`);
+        process.exitCode = 1;
+      }
+    );
     return 0;
   });
 }
@@ -2579,6 +2761,7 @@ function main(argv, io = {}) {
   if (cmd === "evidence") return runEvidence(rest, io);
   if (cmd === "propose") return runPropose(rest, io);
   if (cmd === "build") return runBuild(rest, io);
+  if (cmd === "view") return runView(rest, io);
   if (cmd === "--help" || cmd === "-h" || cmd === "help") {
     (io.log ?? console.log)(USAGE);
     return 0;
