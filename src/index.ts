@@ -12,6 +12,7 @@ export * from './source.ts';
 export * from './readers.ts';
 export * from './check.ts';
 export * from './use-cases.ts';
+export * from './use-case-evidence.ts';
 export * from './scaffold.ts';
 export * from './report.ts';
 export * from './citations.ts';
