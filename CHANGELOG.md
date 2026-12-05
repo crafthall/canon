@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`canon propose`** (#219): this command updates the docs from a change.
+  - It reads the changed files (`git diff --name-only <base>` plus untracked files, or `--files`).
+  - For each product whose code changed without its docs (the change-coupled rule), it proposes the delta: the feature page (`updated:` and a `## Changelog` line), the catalog row's status when it differs from the page, and the hub README Changelog line `- YYYY-MM-DD – <summary> – <ref>`.
+  - The feature is the page that names a changed path, or whose slug appears in one. When none matches, the command asks for `--feature`; it never guesses.
+  - Without `--write` it prints a diff that `git apply` accepts. With `--write` it applies the diff and re-runs the change-coupled check.
+  - Exit codes: 0 when there is nothing to do or the proposal is complete; 1 when a product needs `--feature` or the check still fails; 2 on a usage error.
+  - Core exports: `proposeDocUpdate`, `addChangelogLine`, `unifiedDiff`, `formatProposal`, `filesAfter`.
 - **Nx tags from `project.json`** (#8): `canon check` reads a project's tags from `project.json` `"tags"` as well as `package.json` `"nx": { "tags" }` (the union, as Nx does), so a `product:<id>` tag kept in `project.json` is no longer reported missing. An `app` problem names every file that could hold the tag, `tagged-without-hub` names the file that has it, and a `project.json` that is not valid JSON is a `package-json` problem. `canon new --app` finds projects with only a `project.json` and writes the tags there when the project has one and its `package.json` has no `"nx"` block. `taggedProjects` entries gain `file`; new exports `projectTagSources`, `PROJECT_TAG_FILES`.
 - **CLI operation feedback:** `canon` with no command or an unknown one says `canon – missing command` / `canon – unknown command "…"` (was `hub – …`); `canon --version` (also `-v`, `version`) prints the package version; an exception outside a command's own guard is one stderr line `canon – internal error: …` with exit 3, never a stack trace (new export `runCli`).
 - **Product name: Crafthall, not Crafthall HQ** (Crafthall ADR-0015): `canon init`, the plugin and the `project-init` skill call the product plain Crafthall. The hub README Status row is now `Crafthall agents check` (was `Crafthall HQ team check`; an old row is replaced, not duplicated), and the skip message reads `Crafthall is not installed (…)`. How Crafthall is found is unchanged (`crafthall-hq` still counts).

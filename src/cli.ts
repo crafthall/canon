@@ -4,6 +4,8 @@
  *   canon new <id> [--stage idea|validation|building|live] [--name "<Name>"] [--pitch "<one line>"] [--team <id>]
  *               [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]
  *   canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]
+ *   canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--write] [--json]
+ *               (src/propose.ts: the doc delta for a change – feature page, catalog row, hub changelog)
  *   canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]   (*               src/init.ts: canon new → bootstrap note → agent rules → Crafthall agents check offline → Optimize → summary)
  * Exit codes: 0 = OK (created, or no problem), 1 = refused or problems found, 2 = usage error, 3 = internal error
  * (an exception the command did not expect – a bug or an unreadable file; one line on stderr, no report on stdout, so
@@ -13,6 +15,7 @@
  * with its own labels and host-only options; the command line itself has none of them. `--today` (default: the real
  * date, UTC) is the date the experiments overdue rule compares `revisit-by` with – the core itself has no clock.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -24,6 +27,9 @@ import { describeAction, parseNewArgs, planNew, PLANS_DIR, subSource, type PlanN
 import { overlaySource } from './source.ts';
 import { applyPlan, BUNDLED_TEMPLATE_DIR, nodeSource, planReferences } from './node.ts';
 import { findHq, listRepoFiles, nodeOptimize, runHqOffline } from './init-node.ts';
+import { checkChangeCoupled, changeCoupledProblems } from './change-coupled.ts';
+import { taggedProjects } from './check.ts';
+import { filesAfter, formatProposal, proposeDocUpdate, unifiedDiff } from './propose.ts';
 import { formatInitSummary, initProject, type InitOptions, type InitPorts } from './init.ts';
 
 export interface Io {
@@ -34,7 +40,8 @@ export interface Io {
 export const USAGE_NEW = 'usage: canon new <id> [--stage idea|validation|building|live] [--name "<Name>"] [--pitch "<one line>"] [--team <id>] [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]';
 export const USAGE_CHECK = 'usage: canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]';
 export const USAGE_INIT = 'usage: canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]';
-const USAGE = `${USAGE_NEW}\n${USAGE_CHECK}\n${USAGE_INIT}\nusage: canon --version`;
+export const USAGE_PROPOSE = 'usage: canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--today <YYYY-MM-DD>] [--write] [--json] [--root <dir>]';
+const USAGE = `${USAGE_NEW}\n${USAGE_CHECK}\n${USAGE_INIT}\n${USAGE_PROPOSE}\nusage: canon --version`;
 
 export interface CheckHostOptions extends Io {
   /** Repo root when `--root` is not given (default: the working directory). */
@@ -285,6 +292,89 @@ function init(argv: readonly string[], o: InitHostOptions): number {
   return summary.ok ? 0 : 1;
 }
 
+/**
+ * `canon propose` (#219): the doc delta for the current change. The changed files are `--files`, else
+ * `git diff --name-only <base>` (default HEAD: the uncommitted change) plus the untracked files. The summary is
+ * `--summary`, else the subject of the last commit since the base. Without `--write` it prints the proposal (a diff
+ * `git apply` accepts) and writes nothing; with `--write` it applies it and re-runs the change-coupled check.
+ * Exit 0 = nothing to do, or a complete proposal (written and coupled with --write); 1 = a product needs `--feature`
+ * (or the check still fails); 2 = usage error.
+ */
+export function runPropose(argv: readonly string[], o: Io & { root?: string } = {}): number {
+  const err = o.err ?? console.error;
+  const log = o.log ?? console.log;
+  const label = 'canon propose';
+  return guarded(label, err, () => {
+    let base = 'HEAD';
+    let files: string[] | null = null;
+    let summary: string | null = null;
+    let ref: string | null = null;
+    const features: string[] = [];
+    let today = new Date().toISOString().slice(0, 10);
+    let write = false;
+    let json = false;
+    let root = o.root ?? process.cwd();
+    const fail = (msg: string) => {
+      err(`${label} – ${msg} (${USAGE_PROPOSE})`);
+      return 2;
+    };
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === '--write') write = true;
+      else if (a === '--json') json = true;
+      else if (['--base', '--files', '--summary', '--ref', '--feature', '--today', '--root'].includes(a)) {
+        const v = argv[++i];
+        if (v == null || (v.startsWith('--') && a !== '--summary')) return fail(`${a} needs a value`);
+        if (a === '--base') base = v;
+        else if (a === '--files') files = v.split(',').map((f) => f.trim()).filter(Boolean);
+        else if (a === '--summary') summary = v;
+        else if (a === '--ref') ref = v;
+        else if (a === '--feature') features.push(v);
+        else if (a === '--today') {
+          if (!isIsoDate(v)) return fail(`--today must be a date YYYY-MM-DD, got "${v}"`);
+          today = v;
+        } else root = resolve(v);
+      } else return fail(a.startsWith('--') ? `unknown option ${a}` : `unexpected argument "${a}"`);
+    }
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    if (!files) {
+      try {
+        files = [...git('diff', '--name-only', base).split('\n'), ...git('ls-files', '--others', '--exclude-standard').split('\n')].map((f) => f.trim()).filter(Boolean);
+      } catch (e) {
+        return fail(`git diff against ${base} failed: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
+      }
+    }
+    if (summary == null && base !== 'HEAD') {
+      try {
+        summary = git('log', '-1', '--format=%s', `${base}..HEAD`).trim() || null;
+      } catch {
+        summary = null;
+      }
+    }
+    const hubDir = hubDirOf(root, label, err);
+    const source = nodeSource(root);
+    const projects = taggedProjects(source).map(({ dir, product }) => ({ dir, product }));
+    const proposal = proposeDocUpdate({ files, projects, source, today, summary: summary ?? "<what changed, in the product's words>", ref, features, hubDir });
+    const asks = proposal.products.filter((p) => p.ask);
+    if (proposal.deltas.length && summary == null) err(`${label} – note: no --summary; the changelog lines say "<what changed, …>" – rewrite them before you commit`);
+    if (!write) {
+      if (json) log(JSON.stringify({ schemaVersion: 1, ok: !asks.length, products: proposal.products, coupling: proposal.coupling, deltas: proposal.deltas.map((d) => ({ file: d.file, why: d.why, diff: unifiedDiff(d.file, d.before, d.after) })) }, null, 2));
+      else log(formatProposal(proposal).join('\n'));
+      return asks.length ? 1 : 0;
+    }
+    for (const d of proposal.deltas) writeFileSync(join(root, d.file), d.after);
+    const after = checkChangeCoupled({ files: filesAfter(files, proposal), projects, hubDir });
+    const problems = changeCoupledProblems(after, hubDir);
+    if (json) log(JSON.stringify({ schemaVersion: 1, ok: after.ok, written: proposal.deltas.map((d) => d.file), products: proposal.products, coupling: after }, null, 2));
+    else {
+      for (const d of proposal.deltas) log(`wrote ${d.file} – ${d.why}`);
+      for (const p of asks) log(`${p.product}: ${p.ask}`);
+      log(after.ok ? 'Change-coupled check: OK – every product whose code changed has its feature page and changelog in this change.' : `Change-coupled check: still failing\n${problems.map((l) => `  ${l}`).join('\n')}`);
+    }
+    return after.ok ? 0 : 1;
+  });
+}
+
 /** The package version (`canon --version`): package.json sits one folder above src/ and dist/. */
 export function packageVersion(): string {
   return (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
@@ -301,6 +391,7 @@ export function main(argv: readonly string[], io: Io = {}): number {
   if (cmd === 'new') return runNew(rest, io);
   if (cmd === 'check') return runCheck(rest, io);
   if (cmd === 'init') return runInit(rest, io);
+  if (cmd === 'propose') return runPropose(rest, io);
   if (cmd === '--help' || cmd === '-h' || cmd === 'help') {
     (io.log ?? console.log)(USAGE);
     return 0;
