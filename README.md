@@ -83,6 +83,7 @@ canon new <id> --stage idea|validation|building|live [--name "<Name>"] [--pitch 
         [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]
 canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]
 canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--agents <tools>] [--no-bootstrap]
+canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]
 canon --version
 ```
 
@@ -99,6 +100,12 @@ canon --version
   - for Cursor, `.cursor/rules/canon.mdc`.
 
   They all name the same hub layout and check command. Files already there are left as they are.
+- `canon evidence` (`src/use-case-evidence.ts`, #251) lays the JUnit XML of an existing test run over the product's `current` use cases.
+  - A test belongs to a use case when the use case id is a whole word of its identifier.
+  - Results: passed, failed, skipped, partial, missing, stale (passed at another commit) or unknown-revision.
+  - Only a run that passes at the revision under review counts as verified (exit 0).
+  - It is read-only, and free-text `Verified by` lines stay valid.
+  - Worked example: [`tests/fixtures/evidence/`](tests/fixtures/evidence/README.md).
 
 ## Tests
 

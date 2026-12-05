@@ -3,6 +3,7 @@
 /* eslint-disable */
 
 // src/cli.ts
+import { execFileSync as execFileSync3 } from "node:child_process";
 import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { dirname as dirname3, join as join3, resolve as resolve2 } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -1695,6 +1696,73 @@ function planAgentFiles(source, tools, o = {}) {
   return plans;
 }
 
+// src/use-case-evidence.ts
+var decode = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, "&");
+var attr = (tag, name) => {
+  const m = new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)')`).exec(tag);
+  return m ? decode(m[2] ?? m[3] ?? "") : null;
+};
+function readJUnit(xml) {
+  const tests = [];
+  const text = String(xml ?? "").replace(/<!--[\s\S]*?-->/g, "");
+  const re = /<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const tag = m[1];
+    const body = m[3] ?? "";
+    const name = attr(tag, "name") ?? "";
+    const cls = attr(tag, "classname");
+    const status = /<(failure|error)\b/.test(body) ? "failed" : /<skipped\b/.test(body) ? "skipped" : "passed";
+    tests.push({ id: cls ? `${cls} \u203A ${name}` : name, status });
+  }
+  const root = /<testsuites?\b([^>]*)>/.exec(text)?.[1] ?? "";
+  const revision = attr(root, "revision");
+  return { tests, revision: revision && revision.trim() ? revision.trim() : null };
+}
+var idPattern = (id) => new RegExp(`(?:^|[^A-Za-z0-9-])${id.replace(/[-]/g, "\\-")}(?![A-Za-z0-9]|-\\d)`);
+var sameRevision = (a, b) => {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  if (x === y) return true;
+  const [s, l] = x.length < y.length ? [x, y] : [y, x];
+  return s.length >= 7 && l.startsWith(s);
+};
+function useCaseEvidence(useCases, run, revision) {
+  const rows = useCases.filter((uc) => uc.status === "current").map((uc) => {
+    const re = idPattern(uc.id);
+    const tests = run.tests.filter((t) => re.test(t.id));
+    const skipped = tests.filter((t) => t.status === "skipped").length;
+    let state;
+    if (!tests.length) state = "missing";
+    else if (tests.some((t) => t.status === "failed")) state = "failed";
+    else if (skipped === tests.length) state = "skipped";
+    else if (skipped) state = "partial";
+    else if (!run.revision || !revision) state = "unknown-revision";
+    else state = sameRevision(run.revision, revision) ? "passed" : "stale";
+    return { id: uc.id, title: uc.title, state, tests, revision: run.revision, verifiedBy: uc.fields["verified by"] ?? "" };
+  });
+  return { revision, runRevision: run.revision, useCases: rows, verified: rows.filter((r) => r.state === "passed").length, total: rows.length };
+}
+var short = (r) => r ? r.slice(0, 12) : "unknown";
+var SAY = {
+  passed: (e, at) => `passed at ${short(at)} \u2013 ${e.tests.length} test${e.tests.length === 1 ? "" : "s"}`,
+  failed: (e) => `failed \u2013 ${e.tests.filter((t) => t.status === "failed").length} of ${e.tests.length} test${e.tests.length === 1 ? "" : "s"} failed`,
+  skipped: (e) => `skipped \u2013 every matching test (${e.tests.length}) was skipped`,
+  partial: (e) => `incomplete \u2013 ${e.tests.filter((t) => t.status === "skipped").length} of ${e.tests.length} tests were skipped`,
+  missing: () => "no test names this use case in the results",
+  stale: (e, at) => `passed at ${short(e.revision)}, not at ${short(at)} \u2013 run the tests on this revision`,
+  "unknown-revision": () => "passed, but the results name no commit \u2013 pass --results-revision"
+};
+function formatEvidence(r) {
+  const lines = [`Use case evidence at ${short(r.revision)} (results from ${short(r.runRevision)}):`];
+  for (const e of r.useCases) {
+    lines.push(`  ${e.id} \xB7 ${e.title}: ${SAY[e.state](e, r.revision)}`);
+    for (const t of e.tests) lines.push(`    ${t.status.padEnd(7)} ${t.id}`);
+    if (e.state !== "passed" && e.verifiedBy) lines.push(`    Verified by (as written): ${e.verifiedBy}`);
+  }
+  lines.push(`${r.verified} of ${r.total} current use case${r.total === 1 ? "" : "s"} verified at this revision.`);
+  return lines;
+}
+
 // src/init.ts
 var INIT_SUMMARY_SCHEMA_VERSION = 1;
 var INIT_STEPS = ["scaffold", "bootstrap", "agent-rules", "hq-check", "optimize-baseline", "summary"];
@@ -1846,9 +1914,11 @@ function formatInitSummary(sum, label = "canon init") {
 var USAGE_NEW = 'usage: canon new <id> [--stage idea|validation|building|live] [--name "<Name>"] [--pitch "<one line>"] [--team <id>] [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]';
 var USAGE_CHECK = "usage: canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]";
 var USAGE_INIT = "usage: canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--agents claude,codex,cursor,copilot,opencode|all] [--no-bootstrap]";
+var USAGE_EVIDENCE = "usage: canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]";
 var USAGE = `${USAGE_NEW}
 ${USAGE_CHECK}
 ${USAGE_INIT}
+${USAGE_EVIDENCE}
 usage: canon --version`;
 var EXIT_INTERNAL = 3;
 function guarded(label, err, run) {
@@ -2046,6 +2116,61 @@ ${initUsage}`);
   else (summary.ok ? log : err)(formatInitSummary(summary, initLabel));
   return summary.ok ? 0 : 1;
 }
+function runEvidence(argv, o = {}) {
+  const err = o.err ?? console.error;
+  const log = o.log ?? console.log;
+  const label = "canon evidence";
+  return guarded(label, err, () => {
+    let id = null;
+    let results = null;
+    let runRev = null;
+    let rev = null;
+    let json = false;
+    let root = o.root ?? process.cwd();
+    const fail = (msg) => {
+      err(`${label} \u2013 ${msg} (${USAGE_EVIDENCE})`);
+      return 2;
+    };
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === "--json") json = true;
+      else if (a === "--results" || a === "--results-revision" || a === "--revision" || a === "--root") {
+        const v = argv[++i];
+        if (v == null || v.startsWith("--")) return fail(`${a} needs a value`);
+        if (a === "--results") results = v;
+        else if (a === "--results-revision") runRev = v;
+        else if (a === "--revision") rev = v;
+        else root = resolve2(v);
+      } else if (a.startsWith("--")) return fail(`unknown option ${a}`);
+      else if (id == null) id = a;
+      else return fail(`unexpected argument "${a}"`);
+    }
+    if (!id) return fail("missing <id>");
+    if (!results) return fail("missing --results <junit.xml>");
+    const hubDir = hubDirOf(root, label, err);
+    const page = join3(root, hubDir, id, "business-product", "use-cases.md");
+    if (!existsSync3(page)) {
+      err(`${label} \u2013 ${hubDir}/${id} has no business-product/use-cases.md: no use case to show evidence for (${USAGE_EVIDENCE})`);
+      return 2;
+    }
+    const file = resolve2(root, results);
+    if (!existsSync3(file)) return fail(`no results file ${results}`);
+    const run = readJUnit(readFileSync3(file, "utf8"));
+    if (!run.tests.length) return fail(`${results} holds no JUnit test case`);
+    if (runRev) run.revision = runRev;
+    if (!rev) {
+      try {
+        rev = execFileSync3("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+      } catch {
+        rev = null;
+      }
+    }
+    const report = useCaseEvidence(readUseCases(readFileSync3(page, "utf8")), run, rev);
+    if (json) log(JSON.stringify({ schemaVersion: 1, product: id, ...report }, null, 2));
+    else log(formatEvidence(report).join("\n"));
+    return report.verified === report.total ? 0 : 1;
+  });
+}
 function packageVersion() {
   return JSON.parse(readFileSync3(new URL("../package.json", import.meta.url), "utf8")).version;
 }
@@ -2059,6 +2184,7 @@ function main(argv, io = {}) {
   if (cmd === "new") return runNew(rest, io);
   if (cmd === "check") return runCheck(rest, io);
   if (cmd === "init") return runInit(rest, io);
+  if (cmd === "evidence") return runEvidence(rest, io);
   if (cmd === "--help" || cmd === "-h" || cmd === "help") {
     (io.log ?? console.log)(USAGE);
     return 0;

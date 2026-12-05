@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites revision="1111111aaaaaaa">
+  <testsuite name="all">
+    <testcase classname="tests/sum.e2e.test.ts" name="UC-DEMO-01 · adds two numbers"><skipped/></testcase>
+    <testcase classname="tests/export.e2e.test.ts" name="UC-DEMO-02 · exports"/>
+    <testcase classname="tests/export.e2e.test.ts" name="UC-DEMO-02 · exports as PDF"><skipped message="CI only"/></testcase>
+  </testsuite>
+</testsuites>
