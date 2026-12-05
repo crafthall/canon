@@ -3,6 +3,7 @@
 /* eslint-disable */
 
 // src/cli.ts
+import { execFileSync as execFileSync3 } from "node:child_process";
 import { existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync3, realpathSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { dirname as dirname3, join as join3, resolve as resolve2 } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -1609,6 +1610,360 @@ function planReferences(root, planDir, ignore = []) {
   }
 }
 
+// src/agent-rules.ts
+var AGENT_RULES_START = "<!-- crafthall-canon:agent-rules v1 -->";
+var AGENT_RULES_END = "<!-- /crafthall-canon:agent-rules -->";
+var LEGACY_AGENT_RULES_PREFIX = "<!-- crafthall-product-hub:agent-rules";
+var AGENT_RULES_FILES = ["CLAUDE.md", "AGENTS.md"];
+function agentRulesSnippet({ hubDir = HUB_DIR, checkCommand = "canon check --all" } = {}) {
+  return [
+    AGENT_RULES_START,
+    "## Product docs (Crafthall Canon)",
+    "",
+    `- Everything that describes a product lives in one folder, \`${hubDir}/<id>/\` \u2013 business, product, architecture and the AI workflow, one topic per page. Read the hub README before you change the product.`,
+    "- Every change updates its docs **in the same change**: a new or changed feature updates `business-product/features/<slug>.md` and its row in `business-product/features/README.md`; a price, channel, gate or decision updates its page (`monetization.md`, `go-to-market.md`, `roadmap.md`, a decision record); any page the change made untrue is fixed.",
+    '- Every change adds one line to the hub README "Changelog": `- YYYY-MM-DD \u2013 what changed \u2013 <issue or PR>`.',
+    "- A change with no product impact (a refactor, tooling) says `no product doc change: <reason>` in the commit message or the pull request body instead.",
+    `- Before you hand over, run \`${checkCommand}\`; fix every problem it reports. New pages stay \`status: draft\` until a person confirms them.`,
+    AGENT_RULES_END,
+    ""
+  ].join("\n");
+}
+function planAgentRules(source, o = {}) {
+  const block = agentRulesSnippet(o);
+  const existing = AGENT_RULES_FILES.map((file) => ({ file, text: source.read(file) })).filter((f) => f.text != null);
+  const holder = existing.find((f) => f.text.includes(AGENT_RULES_START.replace(/ v\d+ -->$/, "")) || f.text.includes(LEGACY_AGENT_RULES_PREFIX));
+  if (holder) return { file: holder.file, action: "present", text: holder.text };
+  const target = existing[0];
+  if (!target) return { file: AGENT_RULES_FILES[0], action: "create", text: block };
+  const sep = target.text === "" ? "" : target.text.endsWith("\n\n") ? "" : target.text.endsWith("\n") ? "\n" : "\n\n";
+  return { file: target.file, action: "append", text: `${target.text}${sep}${block}` };
+}
+
+// src/agent-targets.ts
+var AGENT_TOOLS = ["claude", "codex", "cursor", "copilot", "opencode"];
+var AGENTS_FILE = "AGENTS.md";
+var PORTABLE_SKILL_FILE = ".agents/skills/canon-upkeep/SKILL.md";
+var CURSOR_RULE_FILE = ".cursor/rules/canon.mdc";
+function parseAgentTools(value) {
+  const names = value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (names.includes("all")) return { tools: [...AGENT_TOOLS], unknown: [] };
+  const unknown = names.filter((n) => !AGENT_TOOLS.includes(n));
+  const tools = AGENT_TOOLS.filter((t) => names.includes(t));
+  return { tools, unknown };
+}
+function portableSkill({ hubDir = HUB_DIR, checkCommand = "canon check --all" } = {}) {
+  return [
+    "---",
+    "name: canon-upkeep",
+    `description: Use after any change to a product's code or behaviour \u2013 update its Crafthall Canon docs in ${hubDir}/<id>/ in the same change and run ${checkCommand}.`,
+    "---",
+    "",
+    "# Keep the product docs current (Crafthall Canon)",
+    "",
+    `Every product has one docs folder, \`${hubDir}/<id>/\`. Its README holds the status and the Changelog.`,
+    "",
+    "1. Find the product the change belongs to (the project tagged `product:<id>`, or the folder named in the hub README).",
+    "2. Update `business-product/features/<slug>.md` of every feature the change adds or changes, and its row in `business-product/features/README.md`.",
+    "3. A price, channel, gate or decision changed: update its page (`monetization.md`, `go-to-market.md`, `roadmap.md`, a decision record).",
+    "4. Fix any page the change made untrue.",
+    '5. Add one line to the hub README "Changelog": `- YYYY-MM-DD \u2013 what changed \u2013 <issue or PR>`.',
+    "6. No product impact (a refactor, tooling): write `no product doc change: <reason>` in the commit message or the pull request body instead.",
+    `7. Run \`${checkCommand}\` and fix every problem it reports. New pages stay \`status: draft\` until a person confirms them.`,
+    ""
+  ].join("\n");
+}
+function cursorRule({ hubDir = HUB_DIR, checkCommand = "canon check --all" } = {}) {
+  return ["---", `description: Crafthall Canon \u2013 keep ${hubDir}/<id>/ current with every change`, "alwaysApply: true", "---", "", `Follow the "Product docs (Crafthall Canon)" rules in @${AGENTS_FILE}: update the product's pages in \`${hubDir}/<id>/\` and its Changelog in the same change, then run \`${checkCommand}\`.`, ""].join("\n");
+}
+function blockIn(source, file, o) {
+  const block = agentRulesSnippet(o);
+  const text = source.read(file);
+  if (text == null) return { file, action: "create", text: block };
+  if (text.includes(AGENT_RULES_START.replace(/ v\d+ -->$/, "")) || text.includes(AGENT_RULES_END)) return { file, action: "present", text };
+  const sep = text === "" ? "" : text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n";
+  return { file, action: "append", text: `${text}${sep}${block}` };
+}
+var whole = (source, file, text) => source.read(file) != null ? { file, action: "present", text: source.read(file) } : { file, action: "create", text };
+function planAgentFiles(source, tools, o = {}) {
+  const plans = [];
+  if (tools.includes("claude")) plans.push(planAgentRules(source, o));
+  const others = tools.filter((t) => t !== "claude");
+  if (!others.length) return plans;
+  if (!plans.some((p) => p.file === AGENTS_FILE)) plans.push(blockIn(source, AGENTS_FILE, o));
+  plans.push(whole(source, PORTABLE_SKILL_FILE, portableSkill(o)));
+  if (others.includes("cursor")) plans.push(whole(source, CURSOR_RULE_FILE, cursorRule(o)));
+  return plans;
+}
+
+// src/use-case-evidence.ts
+var decode = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, "&");
+var attr = (tag, name) => {
+  const m = new RegExp(`\\s${name}\\s*=\\s*("([^"]*)"|'([^']*)')`).exec(tag);
+  return m ? decode(m[2] ?? m[3] ?? "") : null;
+};
+function readJUnit(xml) {
+  const tests = [];
+  const text = String(xml ?? "").replace(/<!--[\s\S]*?-->/g, "");
+  const re = /<testcase\b([^>]*?)(\/>|>([\s\S]*?)<\/testcase>)/g;
+  for (let m = re.exec(text); m; m = re.exec(text)) {
+    const tag = m[1];
+    const body = m[3] ?? "";
+    const name = attr(tag, "name") ?? "";
+    const cls = attr(tag, "classname");
+    const status = /<(failure|error)\b/.test(body) ? "failed" : /<skipped\b/.test(body) ? "skipped" : "passed";
+    tests.push({ id: cls ? `${cls} \u203A ${name}` : name, status });
+  }
+  const root = /<testsuites?\b([^>]*)>/.exec(text)?.[1] ?? "";
+  const revision = attr(root, "revision");
+  return { tests, revision: revision && revision.trim() ? revision.trim() : null };
+}
+var idPattern = (id) => new RegExp(`(?:^|[^A-Za-z0-9-])${id.replace(/[-]/g, "\\-")}(?![A-Za-z0-9]|-\\d)`);
+var sameRevision = (a, b) => {
+  const x = a.trim().toLowerCase();
+  const y = b.trim().toLowerCase();
+  if (x === y) return true;
+  const [s, l] = x.length < y.length ? [x, y] : [y, x];
+  return s.length >= 7 && l.startsWith(s);
+};
+function useCaseEvidence(useCases, run, revision) {
+  const rows = useCases.filter((uc) => uc.status === "current").map((uc) => {
+    const re = idPattern(uc.id);
+    const tests = run.tests.filter((t) => re.test(t.id));
+    const skipped = tests.filter((t) => t.status === "skipped").length;
+    let state;
+    if (!tests.length) state = "missing";
+    else if (tests.some((t) => t.status === "failed")) state = "failed";
+    else if (skipped === tests.length) state = "skipped";
+    else if (skipped) state = "partial";
+    else if (!run.revision || !revision) state = "unknown-revision";
+    else state = sameRevision(run.revision, revision) ? "passed" : "stale";
+    return { id: uc.id, title: uc.title, state, tests, revision: run.revision, verifiedBy: uc.fields["verified by"] ?? "" };
+  });
+  return { revision, runRevision: run.revision, useCases: rows, verified: rows.filter((r) => r.state === "passed").length, total: rows.length };
+}
+var short = (r) => r ? r.slice(0, 12) : "unknown";
+var SAY = {
+  passed: (e, at) => `passed at ${short(at)} \u2013 ${e.tests.length} test${e.tests.length === 1 ? "" : "s"}`,
+  failed: (e) => `failed \u2013 ${e.tests.filter((t) => t.status === "failed").length} of ${e.tests.length} test${e.tests.length === 1 ? "" : "s"} failed`,
+  skipped: (e) => `skipped \u2013 every matching test (${e.tests.length}) was skipped`,
+  partial: (e) => `incomplete \u2013 ${e.tests.filter((t) => t.status === "skipped").length} of ${e.tests.length} tests were skipped`,
+  missing: () => "no test names this use case in the results",
+  stale: (e, at) => `passed at ${short(e.revision)}, not at ${short(at)} \u2013 run the tests on this revision`,
+  "unknown-revision": () => "passed, but the results name no commit \u2013 pass --results-revision"
+};
+function formatEvidence(r) {
+  const lines = [`Use case evidence at ${short(r.revision)} (results from ${short(r.runRevision)}):`];
+  for (const e of r.useCases) {
+    lines.push(`  ${e.id} \xB7 ${e.title}: ${SAY[e.state](e, r.revision)}`);
+    for (const t of e.tests) lines.push(`    ${t.status.padEnd(7)} ${t.id}`);
+    if (e.state !== "passed" && e.verifiedBy) lines.push(`    Verified by (as written): ${e.verifiedBy}`);
+  }
+  lines.push(`${r.verified} of ${r.total} current use case${r.total === 1 ? "" : "s"} verified at this revision.`);
+  return lines;
+}
+
+// src/change-coupled.ts
+var NO_DOC_CHANGE = /no product doc change:[ \t]*([^\n\r]*\S)/i;
+function statedReason(text) {
+  for (const m of (text ?? "").matchAll(new RegExp(NO_DOC_CHANGE.source, "gi"))) {
+    const reason = m[1].trim().replace(/^`+|`+$/g, "").trim();
+    if (reason && !/^<[^>]*>$/.test(reason)) return reason;
+  }
+  return null;
+}
+var norm2 = (p) => p.replace(/\\/g, "/").replace(/^\.?\/+/, "");
+var under = (file, dir) => file.startsWith(`${norm2(dir).replace(/\/+$/, "")}/`);
+function isProjectDoc(file, dir) {
+  const rest = norm2(file).slice(norm2(dir).replace(/\/+$/, "").length + 1);
+  return /\.md$/i.test(rest) && !/(^|\/)src\//.test(rest);
+}
+function productsOf(file, projects2) {
+  const f = norm2(file);
+  return [...new Set(projects2.filter((p) => under(f, p.dir) && !isProjectDoc(f, p.dir)).map((p) => p.product))];
+}
+function checkChangeCoupled({ files, projects: projects2, text = null, hubDir = HUB_DIR }) {
+  const paths = [...new Set(files.map(norm2).filter(Boolean))];
+  const code = /* @__PURE__ */ new Map();
+  for (const f of paths) for (const id of productsOf(f, projects2)) code.set(id, [...code.get(id) ?? [], f]);
+  const hub = norm2(hubDir).replace(/\/+$/, "");
+  const products = [...code.keys()].sort().map((product) => {
+    const base = `${hub}/${product}/`;
+    const features = paths.filter((f) => f.startsWith(`${base}business-product/features/`) && /\/features\/[^/]+\.md$/.test(f) && !f.endsWith("/features/README.md"));
+    const changelog = paths.includes(`${base}README.md`);
+    return { product, code: code.get(product) ?? [], features, changelog, coupled: features.length > 0 && changelog };
+  });
+  const uncoupled = products.filter((p) => !p.coupled).map((p) => p.product);
+  const reason = statedReason(text);
+  return { ok: uncoupled.length === 0 || reason !== null, reason, products, uncoupled };
+}
+function changeCoupledProblems(result, hubDir = HUB_DIR) {
+  if (result.ok) return [];
+  const hub = norm2(hubDir).replace(/\/+$/, "");
+  return result.products.filter((p) => !p.coupled).map((p) => {
+    const missing = [p.features.length ? null : `a feature page ${hub}/${p.product}/business-product/features/<slug>.md`, p.changelog ? null : `the changelog ${hub}/${p.product}/README.md`].filter(Boolean);
+    return `${p.product}: ${p.code.length} code file(s) changed (e.g. ${p.code[0]}) without ${missing.join(" and ")} \u2013 update them, or state "no product doc change: <reason>" in the PR body or a commit message`;
+  });
+}
+
+// src/propose.ts
+var norm3 = (p) => p.replace(/\\/g, "/").replace(/^\.?\/+/, "").replace(/\/+$/, "");
+function setUpdated(text, today) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (!m) return text;
+  const fm = /^updated:.*$/m.test(m[1]) ? m[1].replace(/^updated:.*$/m, `updated: ${today}`) : `${m[1]}
+updated: ${today}`;
+  return text.replace(m[0], m[0].replace(m[1], fm));
+}
+function addChangelogLine(text, line) {
+  const lines = text.split("\n");
+  const log = lines.findIndex((l) => /^##\s+Changelog\s*$/.test(l));
+  if (log < 0) {
+    const body = text.replace(/\n+$/, "");
+    return `${body}
+
+## Changelog
+
+${line}
+`;
+  }
+  let first = log + 1;
+  while (first < lines.length && lines[first].trim() === "") first++;
+  if (first === log + 1) lines.splice(first++, 0, "");
+  lines.splice(first, 0, line);
+  return lines.join("\n");
+}
+var statusOf = (text) => /^---\r?\n[\s\S]*?^status:\s*([a-z-]+)/m.exec(text)?.[1] ?? null;
+function syncCatalog(catalog, slug, status) {
+  return catalog.split("\n").map((row) => {
+    if (!row.startsWith("|") || !new RegExp(`\\]\\((?:\\./)?${slug}\\.md(?:#[^)]*)?\\)`).test(row)) return row;
+    const cells = row.split("|");
+    if (cells.length < 4) return row;
+    if (cells[2].trim() === status) return row;
+    cells[2] = ` ${status} `;
+    return cells.join("|");
+  }).join("\n");
+}
+function featureSlugs(source, base) {
+  return source.list(`${base}/business-product/features`).filter((f) => f.endsWith(".md") && f !== "README.md" && f !== "candidates.md").map((f) => f.replace(/\.md$/, "")).sort();
+}
+function proposeDocUpdate(input) {
+  const hubDir = norm3(input.hubDir ?? HUB_DIR);
+  const files = input.files.map(norm3);
+  const coupling = checkChangeCoupled({ files, projects: input.projects, hubDir });
+  const products = [];
+  const deltas = [];
+  const pending = coupling.products.filter((p) => !p.coupled);
+  const ref = input.ref?.trim() ? ` \u2013 ${input.ref.trim()}` : "";
+  const line = `- ${input.today} \u2013 ${input.summary.trim()}${ref}`;
+  const touch = (file, why, edit) => {
+    const existing = deltas.find((d) => d.file === file);
+    const before = existing?.after ?? input.source.read(file);
+    if (before == null) return;
+    const after = edit(before);
+    if (after === before) return;
+    if (existing) {
+      existing.after = after;
+      existing.why += `; ${why}`;
+    } else deltas.push({ file, before, after, why });
+  };
+  for (const p of pending) {
+    const base = `${hubDir}/${p.product}`;
+    const slugs = featureSlugs(input.source, base);
+    const named = (input.features ?? []).flatMap((f) => f.includes(":") ? f.startsWith(`${p.product}:`) ? [f.slice(p.product.length + 1)] : [] : pending.length === 1 ? [f] : []);
+    let chosen = [];
+    const matchedBy = [];
+    if (named.length) {
+      chosen = named.filter((s) => slugs.includes(s));
+      for (const s of chosen) matchedBy.push(`${s}: --feature`);
+      for (const s of named.filter((x) => !slugs.includes(x))) matchedBy.push(`${s}: no page ${base}/business-product/features/${s}.md`);
+    } else if (!p.features.length) {
+      for (const s of slugs) {
+        const text = input.source.read(`${base}/business-product/features/${s}.md`) ?? "";
+        const path = p.code.find((f) => text.includes(f));
+        const inPath = p.code.find((f) => f.split(/[/.]/).includes(s) || f.includes(`/${s}/`) || f.includes(`${s}.`));
+        if (path) matchedBy.push(`${s}: names ${path}`);
+        else if (inPath) matchedBy.push(`${s}: slug in ${inPath}`);
+        if (path || inPath) chosen.push(s);
+      }
+    }
+    const ask = !chosen.length && !p.features.length ? `no feature page of ${p.product} names the changed code (${p.code.slice(0, 3).join(", ")}${p.code.length > 3 ? ", \u2026" : ""}) \u2013 give --feature ${pending.length > 1 ? `${p.product}:` : ""}<slug> (one of ${slugs.join(", ") || "none yet"})` : null;
+    products.push({ product: p.product, features: chosen, matchedBy, ask });
+    for (const slug of p.features.length ? [] : chosen) {
+      const file = `${base}/business-product/features/${slug}.md`;
+      touch(file, `updated: ${input.today} and a Changelog line`, (t) => addChangelogLine(setUpdated(t, input.today), line));
+      const status = statusOf(input.source.read(file) ?? "");
+      if (status) touch(`${base}/business-product/features/README.md`, `catalog row of ${slug} shows status ${status}`, (t) => syncCatalog(t, slug, status));
+    }
+    if (!p.changelog && (chosen.length || p.features.length)) touch(`${base}/README.md`, "hub Changelog line", (t) => addChangelogLine(t, line));
+  }
+  return { coupling, products, deltas };
+}
+var filesAfter = (files, p) => [.../* @__PURE__ */ new Set([...files.map(norm3), ...p.deltas.map((d) => d.file)])];
+function unifiedDiff(file, before, after) {
+  const linesOf = (t) => t === "" ? [] : t.endsWith("\n") ? t.slice(0, -1).split("\n") : t.split("\n");
+  const a = linesOf(before);
+  const b = linesOf(after);
+  const noNlA = before !== "" && !before.endsWith("\n");
+  const noNlB = after !== "" && !after.endsWith("\n");
+  const n = a.length;
+  const m = b.length;
+  const eq = (i2, j2) => a[i2] === b[j2] && (i2 === n - 1 && noNlA) === (j2 === m - 1 && noNlB);
+  const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i2 = n - 1; i2 >= 0; i2--) for (let j2 = m - 1; j2 >= 0; j2--) lcs[i2][j2] = eq(i2, j2) ? lcs[i2 + 1][j2 + 1] + 1 : Math.max(lcs[i2 + 1][j2], lcs[i2][j2 + 1]);
+  const ops = [];
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && eq(i, j)) ops.push({ t: " ", s: a[i], ai: i++, bi: j++ });
+    else if (j < m && (i >= n || lcs[i][j + 1] >= lcs[i + 1][j])) ops.push({ t: "+", s: b[j], ai: i, bi: j++ });
+    else ops.push({ t: "-", s: a[i], ai: i++, bi: j });
+  }
+  const out = [`--- a/${file}`, `+++ b/${file}`];
+  const C = 3;
+  let k = 0;
+  while (k < ops.length) {
+    if (ops[k].t === " ") {
+      k++;
+      continue;
+    }
+    const start = Math.max(0, k - C);
+    let end = k;
+    for (let x = k; x < ops.length; x++) {
+      if (ops[x].t !== " ") end = x;
+      else if (x - end > 2 * C) break;
+    }
+    const stop = Math.min(ops.length, end + C + 1);
+    const hunk = ops.slice(start, stop);
+    const aStart = hunk[0].ai;
+    const bStart = hunk[0].bi;
+    const aLen = hunk.filter((o) => o.t !== "+").length;
+    const bLen = hunk.filter((o) => o.t !== "-").length;
+    out.push(`@@ -${aLen ? aStart + 1 : aStart},${aLen} +${bLen ? bStart + 1 : bStart},${bLen} @@`);
+    for (const o of hunk) {
+      out.push(`${o.t}${o.s}`);
+      const lastA = o.t !== "+" && o.ai === n - 1 && noNlA;
+      const lastB = o.t !== "-" && o.bi === m - 1 && noNlB;
+      if (lastA || lastB) out.push("\\ No newline at end of file");
+    }
+    k = stop;
+  }
+  return `${out.join("\n")}
+`;
+}
+function formatProposal(p) {
+  const lines = [];
+  if (!p.coupling.products.length) return ["No product code changed: nothing to propose."];
+  for (const c of p.coupling.products) {
+    const pp = p.products.find((x) => x.product === c.product);
+    if (c.coupled) lines.push(`${c.product}: docs already updated in this change (${c.features.join(", ")} and the changelog).`);
+    else if (pp?.ask) lines.push(`${c.product}: ${pp.ask}`);
+    else lines.push(`${c.product}: ${c.code.length} code file(s) changed \u2013 proposing ${pp?.features.length ? pp.features.map((s) => `features/${s}.md`).join(", ") : "the changelog"}${pp?.matchedBy.length ? ` (${pp.matchedBy.join("; ")})` : ""}`);
+  }
+  for (const d of p.deltas) lines.push("", `# ${d.file}: ${d.why}`, unifiedDiff(d.file, d.before, d.after).replace(/\n$/, ""));
+  return lines;
+}
+
 // src/static-view.ts
 function changelogLines(readme) {
   const lines = String(readme ?? "").split(/\r?\n/);
@@ -1674,36 +2029,6 @@ function renderStaticHub(h) {
     "</main></body></html>",
     ""
   ].join("\n");
-}
-
-// src/agent-rules.ts
-var AGENT_RULES_START = "<!-- crafthall-canon:agent-rules v1 -->";
-var AGENT_RULES_END = "<!-- /crafthall-canon:agent-rules -->";
-var LEGACY_AGENT_RULES_PREFIX = "<!-- crafthall-product-hub:agent-rules";
-var AGENT_RULES_FILES = ["CLAUDE.md", "AGENTS.md"];
-function agentRulesSnippet({ hubDir = HUB_DIR, checkCommand = "canon check --all" } = {}) {
-  return [
-    AGENT_RULES_START,
-    "## Product docs (Crafthall Canon)",
-    "",
-    `- Everything that describes a product lives in one folder, \`${hubDir}/<id>/\` \u2013 business, product, architecture and the AI workflow, one topic per page. Read the hub README before you change the product.`,
-    "- Every change updates its docs **in the same change**: a new or changed feature updates `business-product/features/<slug>.md` and its row in `business-product/features/README.md`; a price, channel, gate or decision updates its page (`monetization.md`, `go-to-market.md`, `roadmap.md`, a decision record); any page the change made untrue is fixed.",
-    '- Every change adds one line to the hub README "Changelog": `- YYYY-MM-DD \u2013 what changed \u2013 <issue or PR>`.',
-    "- A change with no product impact (a refactor, tooling) says `no product doc change: <reason>` in the commit message or the pull request body instead.",
-    `- Before you hand over, run \`${checkCommand}\`; fix every problem it reports. New pages stay \`status: draft\` until a person confirms them.`,
-    AGENT_RULES_END,
-    ""
-  ].join("\n");
-}
-function planAgentRules(source, o = {}) {
-  const block = agentRulesSnippet(o);
-  const existing = AGENT_RULES_FILES.map((file) => ({ file, text: source.read(file) })).filter((f) => f.text != null);
-  const holder = existing.find((f) => f.text.includes(AGENT_RULES_START.replace(/ v\d+ -->$/, "")) || f.text.includes(LEGACY_AGENT_RULES_PREFIX));
-  if (holder) return { file: holder.file, action: "present", text: holder.text };
-  const target = existing[0];
-  if (!target) return { file: AGENT_RULES_FILES[0], action: "create", text: block };
-  const sep = target.text === "" ? "" : target.text.endsWith("\n\n") ? "" : target.text.endsWith("\n") ? "\n" : "\n\n";
-  return { file: target.file, action: "append", text: `${target.text}${sep}${block}` };
 }
 
 // src/init.ts
@@ -1777,13 +2102,20 @@ function initProject(ports, o) {
   }
   if (agentRules !== true) steps.push({ id: "agent-rules", status: "skipped", message: agentRules });
   else {
-    const plan = planAgentRules(ports.source(), o);
-    if (plan.action === "present") steps.push({ id: "agent-rules", status: "done", message: `already in ${plan.file} \u2013 left as it is` });
-    else {
+    const plans = planAgentFiles(ports.source(), o.agents?.length ? o.agents : ["claude"], o);
+    const todo = plans.filter((p) => p.action !== "present");
+    if (!todo.length) steps.push({ id: "agent-rules", status: "done", message: `already in ${plans.map((p) => p.file).join(", ")} \u2013 left as it is` });
+    else if (plans.length === 1) {
+      const plan = plans[0];
       if (!dryRun) ports.write(plan.file, plan.text);
       const what = plan.action === "create" ? [`create ${plan.file} with`, `created ${plan.file} with`] : [`append to ${plan.file}`, `appended to ${plan.file}`];
       steps.push({ id: "agent-rules", status: dryRun ? "dry-run" : "done", message: `${dryRun ? `would ${what[0]}` : what[1]} the Canon agent rules` });
       confirm.push(`Read the agent rules in ${plan.file} and commit them with the hub.`);
+    } else {
+      if (!dryRun) for (const p of todo) ports.write(p.file, p.text);
+      const verb = (p) => p.action === "create" ? dryRun ? "would create" : "created" : p.action === "append" ? dryRun ? "would append to" : "appended to" : "already in, left as it is:";
+      steps.push({ id: "agent-rules", status: dryRun ? "dry-run" : "done", message: `${dryRun ? "would write" : "wrote"} the Canon agent rules for ${(o.agents ?? []).join(", ")} (${todo.length} file(s))`, lines: plans.map((p) => `${verb(p)} ${p.file}`) });
+      confirm.push(`Read the agent files (${todo.map((p) => p.file).join(", ")}) and commit them with the hub.`);
     }
   }
   let hq;
@@ -1849,11 +2181,15 @@ function formatInitSummary(sum, label = "canon init") {
 // src/cli.ts
 var USAGE_NEW = 'usage: canon new <id> [--stage idea|validation|building|live] [--name "<Name>"] [--pitch "<one line>"] [--team <id>] [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]';
 var USAGE_CHECK = "usage: canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]";
-var USAGE_INIT = "usage: canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]";
+var USAGE_INIT = "usage: canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--agents claude,codex,cursor,copilot,opencode|all] [--no-bootstrap]";
+var USAGE_EVIDENCE = "usage: canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]";
+var USAGE_PROPOSE = 'usage: canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--today <YYYY-MM-DD>] [--write] [--json] [--root <dir>]';
 var USAGE_BUILD = "usage: canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]";
 var USAGE = `${USAGE_NEW}
 ${USAGE_CHECK}
 ${USAGE_INIT}
+${USAGE_EVIDENCE}
+${USAGE_PROPOSE}
 ${USAGE_BUILD}
 usage: canon --version`;
 var EXIT_INTERNAL = 3;
@@ -1987,6 +2323,7 @@ function init(argv, o) {
   let noHq = false;
   let agentRules = o.agentRules ?? true;
   let bootstrap = o.bootstrap ?? "repo";
+  let agents = ["claude"];
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -1994,7 +2331,15 @@ function init(argv, o) {
     else if (a === "--no-hq") noHq = true;
     else if (a === "--no-agent-rules") agentRules = "turned off (--no-agent-rules)";
     else if (a === "--no-bootstrap") bootstrap = { skip: "turned off (--no-bootstrap)" };
-    else if (a === "--hq") {
+    else if (a === "--agents") {
+      const v = argv[++i];
+      const parsedTools = v == null || v.startsWith("--") ? null : parseAgentTools(v);
+      if (!parsedTools || parsedTools.unknown.length || !parsedTools.tools.length) {
+        err(`${initLabel} \u2013 --agents needs a list of ${AGENT_TOOLS.join(", ")} or all${parsedTools?.unknown.length ? `, not ${parsedTools.unknown.join(", ")}` : ""} (${initUsage})`);
+        return 2;
+      }
+      agents = parsedTools.tools;
+    } else if (a === "--hq") {
       const v = argv[++i];
       if (v == null || v.startsWith("--")) {
         err(`${initLabel} \u2013 --hq needs a file (${initUsage})`);
@@ -2038,10 +2383,140 @@ ${initUsage}`);
       return { problems: report.problems.map((x) => x.message), completeness: p?.completeness ?? null, findings: (p?.findings || []).map((f) => f.text) };
     }
   };
-  const summary = initProject(ports, { today, dryRun: parsed.opts.dryRun, agentRules, bootstrap, bootstrapHint: o.bootstrapHint, hqCommand: o.hqCommand, hubDir, checkCommand: o.checkCommand, label: initLabel });
+  const summary = initProject(ports, { today, dryRun: parsed.opts.dryRun, agentRules, agents, bootstrap, bootstrapHint: o.bootstrapHint, hqCommand: o.hqCommand, hubDir, checkCommand: o.checkCommand, label: initLabel });
   if (json) log(JSON.stringify(summary, null, 2));
   else (summary.ok ? log : err)(formatInitSummary(summary, initLabel));
   return summary.ok ? 0 : 1;
+}
+function runEvidence(argv, o = {}) {
+  const err = o.err ?? console.error;
+  const log = o.log ?? console.log;
+  const label = "canon evidence";
+  return guarded(label, err, () => {
+    let id = null;
+    let results = null;
+    let runRev = null;
+    let rev = null;
+    let json = false;
+    let root = o.root ?? process.cwd();
+    const fail = (msg) => {
+      err(`${label} \u2013 ${msg} (${USAGE_EVIDENCE})`);
+      return 2;
+    };
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === "--json") json = true;
+      else if (a === "--results" || a === "--results-revision" || a === "--revision" || a === "--root") {
+        const v = argv[++i];
+        if (v == null || v.startsWith("--")) return fail(`${a} needs a value`);
+        if (a === "--results") results = v;
+        else if (a === "--results-revision") runRev = v;
+        else if (a === "--revision") rev = v;
+        else root = resolve2(v);
+      } else if (a.startsWith("--")) return fail(`unknown option ${a}`);
+      else if (id == null) id = a;
+      else return fail(`unexpected argument "${a}"`);
+    }
+    if (!id) return fail("missing <id>");
+    if (!results) return fail("missing --results <junit.xml>");
+    const hubDir = hubDirOf(root, label, err);
+    const page = join3(root, hubDir, id, "business-product", "use-cases.md");
+    if (!existsSync3(page)) {
+      err(`${label} \u2013 ${hubDir}/${id} has no business-product/use-cases.md: no use case to show evidence for (${USAGE_EVIDENCE})`);
+      return 2;
+    }
+    const file = resolve2(root, results);
+    if (!existsSync3(file)) return fail(`no results file ${results}`);
+    const run = readJUnit(readFileSync3(file, "utf8"));
+    if (!run.tests.length) return fail(`${results} holds no JUnit test case`);
+    if (runRev) run.revision = runRev;
+    if (!rev) {
+      try {
+        rev = execFileSync3("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || null;
+      } catch {
+        rev = null;
+      }
+    }
+    const report = useCaseEvidence(readUseCases(readFileSync3(page, "utf8")), run, rev);
+    if (json) log(JSON.stringify({ schemaVersion: 1, product: id, ...report }, null, 2));
+    else log(formatEvidence(report).join("\n"));
+    return report.verified === report.total ? 0 : 1;
+  });
+}
+function runPropose(argv, o = {}) {
+  const err = o.err ?? console.error;
+  const log = o.log ?? console.log;
+  const label = "canon propose";
+  return guarded(label, err, () => {
+    let base = "HEAD";
+    let files = null;
+    let summary = null;
+    let ref = null;
+    const features = [];
+    let today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    let write = false;
+    let json = false;
+    let root = o.root ?? process.cwd();
+    const fail = (msg) => {
+      err(`${label} \u2013 ${msg} (${USAGE_PROPOSE})`);
+      return 2;
+    };
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === "--write") write = true;
+      else if (a === "--json") json = true;
+      else if (["--base", "--files", "--summary", "--ref", "--feature", "--today", "--root"].includes(a)) {
+        const v = argv[++i];
+        if (v == null || v.startsWith("--") && a !== "--summary") return fail(`${a} needs a value`);
+        if (a === "--base") base = v;
+        else if (a === "--files") files = v.split(",").map((f) => f.trim()).filter(Boolean);
+        else if (a === "--summary") summary = v;
+        else if (a === "--ref") ref = v;
+        else if (a === "--feature") features.push(v);
+        else if (a === "--today") {
+          if (!isIsoDate(v)) return fail(`--today must be a date YYYY-MM-DD, got "${v}"`);
+          today = v;
+        } else root = resolve2(v);
+      } else return fail(a.startsWith("--") ? `unknown option ${a}` : `unexpected argument "${a}"`);
+    }
+    const git = (...args) => execFileSync3("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    if (!files) {
+      try {
+        files = [...git("diff", "--name-only", base).split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")].map((f) => f.trim()).filter(Boolean);
+      } catch (e) {
+        return fail(`git diff against ${base} failed: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+      }
+    }
+    if (summary == null && base !== "HEAD") {
+      try {
+        summary = git("log", "-1", "--format=%s", `${base}..HEAD`).trim() || null;
+      } catch {
+        summary = null;
+      }
+    }
+    const hubDir = hubDirOf(root, label, err);
+    const source = nodeSource(root);
+    const projects2 = taggedProjects(source).map(({ dir, product }) => ({ dir, product }));
+    const proposal = proposeDocUpdate({ files, projects: projects2, source, today, summary: summary ?? "<what changed, in the product's words>", ref, features, hubDir });
+    const asks = proposal.products.filter((p) => p.ask);
+    if (proposal.deltas.length && summary == null) err(`${label} \u2013 note: no --summary; the changelog lines say "<what changed, \u2026>" \u2013 rewrite them before you commit`);
+    if (!write) {
+      if (json) log(JSON.stringify({ schemaVersion: 1, ok: !asks.length, products: proposal.products, coupling: proposal.coupling, deltas: proposal.deltas.map((d) => ({ file: d.file, why: d.why, diff: unifiedDiff(d.file, d.before, d.after) })) }, null, 2));
+      else log(formatProposal(proposal).join("\n"));
+      return asks.length ? 1 : 0;
+    }
+    for (const d of proposal.deltas) writeFileSync2(join3(root, d.file), d.after);
+    const after = checkChangeCoupled({ files: filesAfter(files, proposal), projects: projects2, hubDir });
+    const problems = changeCoupledProblems(after, hubDir);
+    if (json) log(JSON.stringify({ schemaVersion: 1, ok: after.ok, written: proposal.deltas.map((d) => d.file), products: proposal.products, coupling: after }, null, 2));
+    else {
+      for (const d of proposal.deltas) log(`wrote ${d.file} \u2013 ${d.why}`);
+      for (const p of asks) log(`${p.product}: ${p.ask}`);
+      log(after.ok ? "Change-coupled check: OK \u2013 every product whose code changed has its feature page and changelog in this change." : `Change-coupled check: still failing
+${problems.map((l) => `  ${l}`).join("\n")}`);
+    }
+    return after.ok ? 0 : 1;
+  });
 }
 function runBuild(argv, o = {}) {
   const err = o.err ?? console.error;
@@ -2101,6 +2576,8 @@ function main(argv, io = {}) {
   if (cmd === "new") return runNew(rest, io);
   if (cmd === "check") return runCheck(rest, io);
   if (cmd === "init") return runInit(rest, io);
+  if (cmd === "evidence") return runEvidence(rest, io);
+  if (cmd === "propose") return runPropose(rest, io);
   if (cmd === "build") return runBuild(rest, io);
   if (cmd === "--help" || cmd === "-h" || cmd === "help") {
     (io.log ?? console.log)(USAGE);

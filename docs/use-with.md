@@ -4,6 +4,15 @@ Canon does one job that none of the tools below does for a whole product: it say
 
 This page says, for each tool, what it does well, where its files go in the [hub layout](layout.md) and what the hub adds. Claims about the tools come from the product hub's competitive index (an internal, scored comparison of seven tools, sources opened 2026-11-26) or from the tool's own page, linked with the date it was opened.
 
+## Other coding agents
+
+The hub is plain Markdown, so any coding agent can keep it current.
+
+- `canon init <id> --agents codex,cursor,copilot,opencode` writes the same rules as the Claude Code block into `AGENTS.md`.
+- It also adds a portable skill, `.agents/skills/canon-upkeep/SKILL.md`, with the update steps.
+- For Cursor, it adds an always-applied rule, `.cursor/rules/canon.mdc`.
+- `canon check` is the same command for all of them.
+
 ## At a glance
 
 | Tool | Strong at | Where it goes in the hub | What the hub adds |
