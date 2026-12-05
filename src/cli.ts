@@ -10,6 +10,8 @@
  *   canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--write] [--json]
  *               (src/propose.ts: the doc delta for a change – feature page, catalog row, hub changelog)
  *   canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]
+ *   canon view <id>|--all [--port <n>] [--host <address>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]
+ *               (src/view-node.ts: the canon build page served on this machine, reloaded when the hub changes)
  *               (src/static-view.ts: the hub as one static HTML file that opens offline)
  * Exit codes: 0 = OK (created, or no problem), 1 = refused or problems found, 2 = usage error, 3 = internal error
  * (an exception the command did not expect – a bug or an unreadable file; one line on stderr, no report on stdout, so
@@ -38,6 +40,7 @@ import { checkChangeCoupled, changeCoupledProblems } from './change-coupled.ts';
 import { taggedProjects } from './check.ts';
 import { filesAfter, formatProposal, proposeDocUpdate, unifiedDiff } from './propose.ts';
 import { renderStaticHub, staticHub } from './static-view.ts';
+import { startView, type LiveView } from './view-node.ts';
 import { formatInitSummary, initProject, type InitOptions, type InitPorts } from './init.ts';
 
 export interface Io {
@@ -51,7 +54,8 @@ export const USAGE_INIT = 'usage: canon init <id> [the canon new options] [--jso
 export const USAGE_EVIDENCE = 'usage: canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]';
 export const USAGE_PROPOSE = 'usage: canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--today <YYYY-MM-DD>] [--write] [--json] [--root <dir>]';
 export const USAGE_BUILD = 'usage: canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]';
-const USAGE = `${USAGE_NEW}\n${USAGE_CHECK}\n${USAGE_INIT}\n${USAGE_EVIDENCE}\n${USAGE_PROPOSE}\n${USAGE_BUILD}\nusage: canon --version`;
+export const USAGE_VIEW = 'usage: canon view <id>|--all [--port <n>] [--host <address>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]';
+const USAGE = `${USAGE_NEW}\n${USAGE_CHECK}\n${USAGE_INIT}\n${USAGE_EVIDENCE}\n${USAGE_PROPOSE}\n${USAGE_BUILD}\n${USAGE_VIEW}\nusage: canon --version`;
 
 export interface CheckHostOptions extends Io {
   /** Repo root when `--root` is not given (default: the working directory). */
@@ -507,6 +511,72 @@ export function runBuild(argv: readonly string[], o: Io & { root?: string } = {}
   });
 }
 
+/**
+ * `canon view` (#223): the `canon build` page served on this machine (default http://127.0.0.1:4321/) and reloaded in
+ * the browser when a file of the hub changes. It runs until Ctrl+C. Returns 0 once the server is starting (a port
+ * already in use is reported on stderr and sets exit code 1), 2 on a usage error. Read-only. `o.started` receives the
+ * running server (tests, hosts).
+ */
+export function runView(argv: readonly string[], o: Io & { root?: string; started?: (view: LiveView) => void; intervalMs?: number } = {}): number {
+  const err = o.err ?? console.error;
+  const log = o.log ?? console.log;
+  const label = 'canon view';
+  return guarded(label, err, () => {
+    let only: string | null = null;
+    let all = false;
+    let port = 4321;
+    let host = '127.0.0.1';
+    let root = o.root ?? process.cwd();
+    let hubDir: string | null = null;
+    let today: string | undefined;
+    const fail = (msg: string) => {
+      err(`${label} – ${msg} (${USAGE_VIEW})`);
+      return 2;
+    };
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === '--all') all = true;
+      else if (['--port', '--host', '--root', '--hub-dir', '--today'].includes(a)) {
+        const v = argv[++i];
+        if (v == null || v.startsWith('--')) return fail(`${a} needs a value`);
+        if (a === '--port') {
+          if (!/^\d+$/.test(v) || Number(v) > 65535) return fail(`--port must be a number 0–65535, got "${v}"`);
+          port = Number(v);
+        } else if (a === '--host') host = v;
+        else if (a === '--root') root = resolve(v);
+        else if (a === '--hub-dir') hubDir = v.replace(/\/+$/, '');
+        else {
+          if (!isIsoDate(v)) return fail(`--today must be a date YYYY-MM-DD, got "${v}"`);
+          today = v;
+        }
+      } else if (a.startsWith('--')) return fail(`unknown option ${a}`);
+      else if (only == null) only = a;
+      else return fail(`unexpected argument "${a}"`);
+    }
+    if (only && all) return fail('give a product id or --all, not both');
+    if (!only && !all) return fail('missing <id> or --all');
+    if (hubDir == null) hubDir = hubDirOf(root, label, err);
+    if (only && !existsSync(join(root, hubDir, only))) return fail(`no product folder ${hubDir}/${only}`);
+    if (!existsSync(join(root, hubDir))) return fail(`no hub folder ${hubDir}`);
+    startView({ root, hubDir, only, today, port, host, intervalMs: o.intervalMs, log: (l) => log(`${label} – ${l}`) }).then(
+      (view) => {
+        log(`${label} – ${only ? `${only}` : 'every product'} at ${view.url} – reloads when ${hubDir} changes; Ctrl+C to stop`);
+        const stop = () => void view.close().then(() => process.exit(0));
+        if (!o.started) {
+          process.once('SIGINT', stop);
+          process.once('SIGTERM', stop);
+        }
+        o.started?.(view);
+      },
+      (e: NodeJS.ErrnoException) => {
+        err(`${label} – cannot listen on ${host}:${port}: ${e.code === 'EADDRINUSE' ? 'the port is in use – pass --port <n>' : e.message}`);
+        process.exitCode = 1;
+      },
+    );
+    return 0;
+  });
+}
+
 /** The package version (`canon --version`): package.json sits one folder above src/ and dist/. */
 export function packageVersion(): string {
   return (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
@@ -526,6 +596,7 @@ export function main(argv: readonly string[], io: Io = {}): number {
   if (cmd === 'evidence') return runEvidence(rest, io);
   if (cmd === 'propose') return runPropose(rest, io);
   if (cmd === 'build') return runBuild(rest, io);
+  if (cmd === 'view') return runView(rest, io);
   if (cmd === '--help' || cmd === '-h' || cmd === 'help') {
     (io.log ?? console.log)(USAGE);
     return 0;

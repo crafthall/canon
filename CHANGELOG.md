@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`canon view`** (#223): `canon view <id>|--all [--port <n>] [--host <address>]` serves the `canon build` page on this machine and reloads it in the browser when the hub changes (hot reload).
+  - It needs no build step and no dependency.
+  - Each request renders the page again from disk. A 400 ms poll of the hub folder sends `reload` to open pages over server-sent events.
+  - A `live` / `disconnected` chip shows whether the page is still connected.
+  - Local only: it listens on 127.0.0.1 and refuses a foreign Host header. It is read-only.
+  - A port in use is one stderr line and exit 1; usage errors exit 2.
+  - Exports: `withLiveReload` and `LIVE_EVENTS_PATH` in the core; `startView` and `hubSignature` in `src/view-node.ts`.
 - **`canon build`** (#223): `canon build <id>|--all [--out <file.html>]` writes the hub as one static HTML file that opens offline, with no script, external link, font or image (inline CSS, light and dark).
   - For each product it shows the pitch, stage and completeness; the features (status, last update, what each does); the decision records; and the hub changelog.
   - It works without Crafthall or a server, and it never changes the hub.
