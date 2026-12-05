@@ -10,7 +10,7 @@
  *   canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--write] [--json]
  *               (src/propose.ts: the doc delta for a change – feature page, catalog row, hub changelog)
  *   canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]
- *   canon view <id>|--all [--port <n>] [--host <address>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]
+ *   canon view <id>|--all [--port <n>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]
  *               (src/view-node.ts: the canon build page served on this machine, reloaded when the hub changes)
  *               (src/static-view.ts: the hub as one static HTML file that opens offline)
  * Exit codes: 0 = OK (created, or no problem), 1 = refused or problems found, 2 = usage error, 3 = internal error
@@ -54,7 +54,7 @@ export const USAGE_INIT = 'usage: canon init <id> [the canon new options] [--jso
 export const USAGE_EVIDENCE = 'usage: canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]';
 export const USAGE_PROPOSE = 'usage: canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--today <YYYY-MM-DD>] [--write] [--json] [--root <dir>]';
 export const USAGE_BUILD = 'usage: canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]';
-export const USAGE_VIEW = 'usage: canon view <id>|--all [--port <n>] [--host <address>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]';
+export const USAGE_VIEW = 'usage: canon view <id>|--all [--port <n>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]';
 const USAGE = `${USAGE_NEW}\n${USAGE_CHECK}\n${USAGE_INIT}\n${USAGE_EVIDENCE}\n${USAGE_PROPOSE}\n${USAGE_BUILD}\n${USAGE_VIEW}\nusage: canon --version`;
 
 export interface CheckHostOptions extends Io {
@@ -525,7 +525,6 @@ export function runView(argv: readonly string[], o: Io & { root?: string; starte
     let only: string | null = null;
     let all = false;
     let port = 4321;
-    let host = '127.0.0.1';
     let root = o.root ?? process.cwd();
     let hubDir: string | null = null;
     let today: string | undefined;
@@ -536,14 +535,13 @@ export function runView(argv: readonly string[], o: Io & { root?: string; starte
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i];
       if (a === '--all') all = true;
-      else if (['--port', '--host', '--root', '--hub-dir', '--today'].includes(a)) {
+      else if (['--port', '--root', '--hub-dir', '--today'].includes(a)) {
         const v = argv[++i];
         if (v == null || v.startsWith('--')) return fail(`${a} needs a value`);
         if (a === '--port') {
           if (!/^\d+$/.test(v) || Number(v) > 65535) return fail(`--port must be a number 0–65535, got "${v}"`);
           port = Number(v);
-        } else if (a === '--host') host = v;
-        else if (a === '--root') root = resolve(v);
+        } else if (a === '--root') root = resolve(v);
         else if (a === '--hub-dir') hubDir = v.replace(/\/+$/, '');
         else {
           if (!isIsoDate(v)) return fail(`--today must be a date YYYY-MM-DD, got "${v}"`);
@@ -558,7 +556,7 @@ export function runView(argv: readonly string[], o: Io & { root?: string; starte
     if (hubDir == null) hubDir = hubDirOf(root, label, err);
     if (only && !existsSync(join(root, hubDir, only))) return fail(`no product folder ${hubDir}/${only}`);
     if (!existsSync(join(root, hubDir))) return fail(`no hub folder ${hubDir}`);
-    startView({ root, hubDir, only, today, port, host, intervalMs: o.intervalMs, log: (l) => log(`${label} – ${l}`) }).then(
+    startView({ root, hubDir, only, today, port, intervalMs: o.intervalMs, log: (l) => log(`${label} – ${l}`) }).then(
       (view) => {
         log(`${label} – ${only ? `${only}` : 'every product'} at ${view.url} – reloads when ${hubDir} changes; Ctrl+C to stop`);
         const stop = () => void view.close().then(() => process.exit(0));
@@ -569,7 +567,7 @@ export function runView(argv: readonly string[], o: Io & { root?: string; starte
         o.started?.(view);
       },
       (e: NodeJS.ErrnoException) => {
-        err(`${label} – cannot listen on ${host}:${port}: ${e.code === 'EADDRINUSE' ? 'the port is in use – pass --port <n>' : e.message}`);
+        err(`${label} – cannot listen on 127.0.0.1:${port}: ${e.code === 'EADDRINUSE' ? 'the port is in use – pass --port <n>' : e.message}`);
         process.exitCode = 1;
       },
     );

@@ -2031,8 +2031,8 @@ function renderStaticHub(h) {
   ].join("\n");
 }
 var LIVE_EVENTS_PATH = "/__canon/events";
-function withLiveReload(html, eventsPath = LIVE_EVENTS_PATH) {
-  const script = `<div id="canon-live" style="position:fixed;right:12px;bottom:12px;padding:2px 10px;border-radius:999px;font:12px system-ui,sans-serif;background:#e6f4ea;color:#137333">live</div><script>(()=>{const chip=document.getElementById('canon-live');const es=new EventSource(${JSON.stringify(eventsPath)});es.onopen=()=>{chip.textContent='live';chip.style.background='#e6f4ea';chip.style.color='#137333'};es.onerror=()=>{chip.textContent='disconnected \u2013 is canon view still running?';chip.style.background='#fce8e6';chip.style.color='#a50e0e'};es.onmessage=(e)=>{if(e.data==='reload'){const y=scrollY;sessionStorage.setItem('canon-view-scroll',String(y));location.reload()}};const y=Number(sessionStorage.getItem('canon-view-scroll'));if(y){sessionStorage.removeItem('canon-view-scroll');scrollTo(0,y)}})();</script>`;
+function withLiveReload(html) {
+  const script = `<div id="canon-live" style="position:fixed;right:12px;bottom:12px;padding:2px 10px;border-radius:999px;font:12px system-ui,sans-serif;background:#e6f4ea;color:#137333">live</div><script>(()=>{const chip=document.getElementById('canon-live');const es=new EventSource("/__canon/events");es.onopen=()=>{chip.textContent='live';chip.style.background='#e6f4ea';chip.style.color='#137333'};es.onerror=()=>{chip.textContent='disconnected \u2013 is canon view still running?';chip.style.background='#fce8e6';chip.style.color='#a50e0e'};es.onmessage=(e)=>{if(e.data==='reload'){const y=scrollY;sessionStorage.setItem('canon-view-scroll',String(y));location.reload()}};const y=Number(sessionStorage.getItem('canon-view-scroll'));if(y){sessionStorage.removeItem('canon-view-scroll');scrollTo(0,y)}})();</script>`;
   const at = html.lastIndexOf("</body>");
   return at < 0 ? html + script : html.slice(0, at) + script + html.slice(at);
 }
@@ -2068,7 +2068,6 @@ function hubSignature(dir) {
 }
 var LOCAL_HOSTS = /* @__PURE__ */ new Set(["127.0.0.1", "localhost", "[::1]"]);
 function startView(o) {
-  const host = o.host ?? "127.0.0.1";
   const log = o.log ?? (() => {
   });
   const clients = /* @__PURE__ */ new Set();
@@ -2084,7 +2083,7 @@ function startView(o) {
   };
   const allowed = (req) => {
     const h = String(req.headers.host ?? "").replace(/:\d+$/, "");
-    return LOCAL_HOSTS.has(h) || h === host;
+    return LOCAL_HOSTS.has(h);
   };
   const server = createServer((req, res) => {
     if (!allowed(req)) {
@@ -2131,12 +2130,11 @@ function startView(o) {
       clearInterval(ping);
       rejectStart(e);
     });
-    server.listen(o.port ?? 4321, host, () => {
+    server.listen(o.port ?? 4321, "127.0.0.1", () => {
       const addr = server.address();
       const port = typeof addr === "object" && addr ? addr.port : o.port ?? 4321;
-      const shown = host.includes(":") ? `[${host}]` : host;
       resolveStart({
-        url: `http://${shown}:${port}/`,
+        url: `http://127.0.0.1:${port}/`,
         port,
         viewers: () => clients.size,
         close: () => new Promise((done) => {
@@ -2306,7 +2304,7 @@ var USAGE_INIT = "usage: canon init <id> [the canon new options] [--json] [--hq 
 var USAGE_EVIDENCE = "usage: canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]";
 var USAGE_PROPOSE = 'usage: canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--today <YYYY-MM-DD>] [--write] [--json] [--root <dir>]';
 var USAGE_BUILD = "usage: canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]";
-var USAGE_VIEW = "usage: canon view <id>|--all [--port <n>] [--host <address>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]";
+var USAGE_VIEW = "usage: canon view <id>|--all [--port <n>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]";
 var USAGE = `${USAGE_NEW}
 ${USAGE_CHECK}
 ${USAGE_INIT}
@@ -2694,7 +2692,6 @@ function runView(argv, o = {}) {
     let only = null;
     let all = false;
     let port = 4321;
-    let host = "127.0.0.1";
     let root = o.root ?? process.cwd();
     let hubDir = null;
     let today;
@@ -2705,14 +2702,13 @@ function runView(argv, o = {}) {
     for (let i = 0; i < argv.length; i++) {
       const a = argv[i];
       if (a === "--all") all = true;
-      else if (["--port", "--host", "--root", "--hub-dir", "--today"].includes(a)) {
+      else if (["--port", "--root", "--hub-dir", "--today"].includes(a)) {
         const v = argv[++i];
         if (v == null || v.startsWith("--")) return fail(`${a} needs a value`);
         if (a === "--port") {
           if (!/^\d+$/.test(v) || Number(v) > 65535) return fail(`--port must be a number 0\u201365535, got "${v}"`);
           port = Number(v);
-        } else if (a === "--host") host = v;
-        else if (a === "--root") root = resolve2(v);
+        } else if (a === "--root") root = resolve2(v);
         else if (a === "--hub-dir") hubDir = v.replace(/\/+$/, "");
         else {
           if (!isIsoDate(v)) return fail(`--today must be a date YYYY-MM-DD, got "${v}"`);
@@ -2727,7 +2723,7 @@ function runView(argv, o = {}) {
     if (hubDir == null) hubDir = hubDirOf(root, label, err);
     if (only && !existsSync4(join4(root, hubDir, only))) return fail(`no product folder ${hubDir}/${only}`);
     if (!existsSync4(join4(root, hubDir))) return fail(`no hub folder ${hubDir}`);
-    startView({ root, hubDir, only, today, port, host, intervalMs: o.intervalMs, log: (l) => log(`${label} \u2013 ${l}`) }).then(
+    startView({ root, hubDir, only, today, port, intervalMs: o.intervalMs, log: (l) => log(`${label} \u2013 ${l}`) }).then(
       (view) => {
         log(`${label} \u2013 ${only ? `${only}` : "every product"} at ${view.url} \u2013 reloads when ${hubDir} changes; Ctrl+C to stop`);
         const stop = () => void view.close().then(() => process.exit(0));
@@ -2738,7 +2734,7 @@ function runView(argv, o = {}) {
         o.started?.(view);
       },
       (e) => {
-        err(`${label} \u2013 cannot listen on ${host}:${port}: ${e.code === "EADDRINUSE" ? "the port is in use \u2013 pass --port <n>" : e.message}`);
+        err(`${label} \u2013 cannot listen on 127.0.0.1:${port}: ${e.code === "EADDRINUSE" ? "the port is in use \u2013 pass --port <n>" : e.message}`);
         process.exitCode = 1;
       }
     );
