@@ -117,13 +117,14 @@ export const LIVE_EVENTS_PATH = '/__canon/events';
 
 /**
  * The page of `canon view` (#223): the static page plus one inline script that reloads it when the server sends
- * `reload` – the hub changed on disk. Only the live view gets the script; `canon build` stays script-free. A "live" chip
+ * `reload` – the hub changed on disk. The event path is written literally (same origin, on 127.0.0.1), so a scan of the
+ * shipped code sees that the page connects only back to the server that served it. Only the live view gets the script; `canon build` stays script-free. A "live" chip
  * in the corner says whether the page is connected, so a stopped server is visible rather than a silently stale page.
  */
-export function withLiveReload(html: string, eventsPath: string = LIVE_EVENTS_PATH): string {
+export function withLiveReload(html: string): string {
   const script =
     '<div id="canon-live" style="position:fixed;right:12px;bottom:12px;padding:2px 10px;border-radius:999px;font:12px system-ui,sans-serif;background:#e6f4ea;color:#137333">live</div>' +
-    `<script>(()=>{const chip=document.getElementById('canon-live');const es=new EventSource(${JSON.stringify(eventsPath)});` +
+    `<script>(()=>{const chip=document.getElementById('canon-live');const es=new EventSource("/__canon/events");` +
     "es.onopen=()=>{chip.textContent='live';chip.style.background='#e6f4ea';chip.style.color='#137333'};" +
     "es.onerror=()=>{chip.textContent='disconnected – is canon view still running?';chip.style.background='#fce8e6';chip.style.color='#a50e0e'};" +
     "es.onmessage=(e)=>{if(e.data==='reload'){const y=scrollY;sessionStorage.setItem('canon-view-scroll',String(y));location.reload()}};" +

@@ -5,7 +5,8 @@
  * change and sends `reload` to every open page over server-sent events. Polling, not fs.watch: the same on macOS,
  * Linux and Windows, and a docs folder is small.
  *
- * Local only: it listens on 127.0.0.1 by default and answers only requests whose Host is that address or localhost,
+ * Local only: it listens on 127.0.0.1 – there is no option to listen elsewhere – and answers only requests whose Host is
+ * that address or localhost,
  * so a web page elsewhere cannot read the hub through DNS rebinding. Read-only: it never writes a file.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -51,7 +52,6 @@ export interface ViewOptions {
   today?: string;
   /** 0 = any free port. Default 4321. */
   port?: number;
-  host?: string;
   /** How often the hub folder is compared, in milliseconds. Default 400. */
   intervalMs?: number;
   log?: (line: string) => void;
@@ -69,7 +69,6 @@ const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /** Starts the server; resolves when it listens (rejects when it cannot, e.g. the port is taken). */
 export function startView(o: ViewOptions): Promise<LiveView> {
-  const host = o.host ?? '127.0.0.1';
   const log = o.log ?? (() => {});
   const clients = new Set<ServerResponse>();
   const page = (): { status: number; html: string } => {
@@ -85,7 +84,7 @@ export function startView(o: ViewOptions): Promise<LiveView> {
   };
   const allowed = (req: IncomingMessage) => {
     const h = String(req.headers.host ?? '').replace(/:\d+$/, '');
-    return LOCAL_HOSTS.has(h) || h === host;
+    return LOCAL_HOSTS.has(h);
   };
   const server: Server = createServer((req, res) => {
     if (!allowed(req)) {
@@ -133,12 +132,11 @@ export function startView(o: ViewOptions): Promise<LiveView> {
       clearInterval(ping);
       rejectStart(e);
     });
-    server.listen(o.port ?? 4321, host, () => {
+    server.listen(o.port ?? 4321, '127.0.0.1', () => {
       const addr = server.address();
       const port = typeof addr === 'object' && addr ? addr.port : (o.port ?? 4321);
-      const shown = host.includes(':') ? `[${host}]` : host;
       resolveStart({
-        url: `http://${shown}:${port}/`,
+        url: `http://127.0.0.1:${port}/`,
         port,
         viewers: () => clients.size,
         close: () =>

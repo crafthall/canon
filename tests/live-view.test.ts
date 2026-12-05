@@ -80,7 +80,7 @@ describe('pure parts', () => {
     expect(live).toContain(`new EventSource("${LIVE_EVENTS_PATH}")`);
     expect(live.indexOf('<script>')).toBeLessThan(live.indexOf('</body>'));
     expect(live.replace(/<div id="canon-live"[\s\S]*<\/script>/, '')).toBe(page);
-    expect(withLiveReload('<p>x</p>', '/a"b')).toContain('new EventSource("/a\\"b")');
+    expect(withLiveReload('<p>x</p>').match(/EventSource\(/g)).toEqual(['EventSource(']); // one connection, to its own server
   });
 
   it('property: hubSignature changes exactly when a file is added, edited or removed', () => {
@@ -193,7 +193,7 @@ describe('canon view CLI', () => {
 
   it('usage errors exit 2 and start nothing', () => {
     const root = copy();
-    for (const args of [[], ['nope'], ['acme-ledger', '--all'], ['--all', '--port', 'x'], ['--all', '--port', '70000'], ['--all', '--wat']]) {
+    for (const args of [[], ['nope'], ['acme-ledger', '--all'], ['--all', '--port', 'x'], ['--all', '--port', '70000'], ['--all', '--wat'], ['--all', '--host', '0.0.0.0']]) {
       const r = canon(root, ...args);
       expect(r.status, `${args.join(' ')}: ${r.stderr}`).toBe(2);
       expect(r.stderr).toContain('usage: canon view');
