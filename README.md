@@ -83,6 +83,7 @@ canon new <id> --stage idea|validation|building|live [--name "<Name>"] [--pitch 
         [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]
 canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]
 canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]
+canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]
 canon --version
 ```
 
@@ -92,6 +93,10 @@ canon --version
 - `--today` (default: the real date, UTC) is the date the experiments rule compares each `revisit-by` with: a row before it with no result is the finding `experiment-overdue` (kind `stale`, area `experiments`). The core has no clock – `hubReport()`, `loadProductDocs()` and `buildProduct()` take `today` as an option and, without it, report no experiment as overdue.
 - `canon init` (`src/init.ts` with the Node ports in `src/init-node.ts`; feature `crafthall-project-init`) starts a repository as a Crafthall project, in this order: **scaffold** (`canon new` with the same options; a refusal stops everything, nothing written) → **bootstrap** (`pending` when the repository has files besides the hub, agent files and git metadata – the skill [`plugin/skills/project-init/`](plugin/skills/project-init/SKILL.md) then runs [`plugin/skills/bootstrap/`](plugin/skills/bootstrap/SKILL.md) in the user's session; the command never runs a model) → **agent-rules** (the snippet of `src/agent-rules.ts` appended to `CLAUDE.md`, else `AGENTS.md`, else a new `CLAUDE.md`; a block already there is kept) → **hq-check** (Crafthall from `--hq <file>`, the installed Claude Code plugin `crafthall` or `crafthall` on PATH (the names before Crafthall's rename, `crafthall-hq`, still count), run as `<hq> <repo> --json` offline: every `CRAFTHALL_*` setting removed (the older `CRAFTHALL_HQ_*` names included), a fresh empty config folder, a result without `offline: true` refused; missing or no agent team → skipped with the message) → **optimize-baseline** (skipped with a note: Optimize has no free, offline baseline) → **summary** (a `Crafthall agents check` row in the hub README Status table and a Changelog line, then the closing check, completeness and the "To confirm" list). `--json` prints the `InitSummary` (`schemaVersion` 1: `ok`, `steps[{ id, status, message, lines }]`, `hq`, `hub`, `confirm`). Exit codes as above (0 initialised or dry run, 1 refused or a step failed). A host sets `agentRules` (skip with a reason), `bootstrap` (`apps` = only the `--app` folders count), `hq` (its own Crafthall file) and replaces ports through `runInit()`.
 - A host passes its own options through `runNew()` / `runCheck()` / `runInit()` (labels, allowed teams, a moved-paths map, a plans folder).
+
+- `canon build` (`src/static-view.ts`, #223) writes the hub as one static HTML file: features, decisions and changelog per product.
+  - It has no script and no external resource, so it opens from disk, a mail attachment or a CI artifact.
+  - A test compares its lists with the `--json` report.
 
 ## Tests
 

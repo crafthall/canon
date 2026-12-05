@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`canon build`** (#223): `canon build <id>|--all [--out <file.html>]` writes the hub as one static HTML file that opens offline, with no script, external link, font or image (inline CSS, light and dark).
+  - For each product it shows the pitch, stage and completeness; the features (status, last update, what each does); the decision records; and the hub changelog.
+  - It works without Crafthall or a server, and it never changes the hub.
+  - Core exports: `staticHub`, `renderStaticHub`, `changelogLines`.
+  - A live `canon view` with hot reload is not built yet.
 - **Nx tags from `project.json`** (#8): `canon check` reads a project's tags from `project.json` `"tags"` as well as `package.json` `"nx": { "tags" }` (the union, as Nx does), so a `product:<id>` tag kept in `project.json` is no longer reported missing. An `app` problem names every file that could hold the tag, `tagged-without-hub` names the file that has it, and a `project.json` that is not valid JSON is a `package-json` problem. `canon new --app` finds projects with only a `project.json` and writes the tags there when the project has one and its `package.json` has no `"nx"` block. `taggedProjects` entries gain `file`; new exports `projectTagSources`, `PROJECT_TAG_FILES`.
 - **CLI operation feedback:** `canon` with no command or an unknown one says `canon – missing command` / `canon – unknown command "…"` (was `hub – …`); `canon --version` (also `-v`, `version`) prints the package version; an exception outside a command's own guard is one stderr line `canon – internal error: …` with exit 3, never a stack trace (new export `runCli`).
 - **Product name: Crafthall, not Crafthall HQ** (Crafthall ADR-0015): `canon init`, the plugin and the `project-init` skill call the product plain Crafthall. The hub README Status row is now `Crafthall agents check` (was `Crafthall HQ team check`; an old row is replaced, not duplicated), and the skip message reads `Crafthall is not installed (…)`. How Crafthall is found is unchanged (`crafthall-hq` still counts).

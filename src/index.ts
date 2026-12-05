@@ -14,6 +14,7 @@ export * from './check.ts';
 export * from './use-cases.ts';
 export * from './scaffold.ts';
 export * from './report.ts';
+export * from './static-view.ts';
 export * from './citations.ts';
 export * from './recall.ts';
 export * from './change-coupled.ts';
