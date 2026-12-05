@@ -9,7 +9,8 @@
  * so unit tests cover the order and every "not available" path; `@crafthall/canon/cli` wires the Node ports.
  * Nothing is published or sent: Crafthall is run offline by its runner, Optimize is never run by a model or a paid call.
  */
-import { planAgentRules, type AgentRulesOptions } from './agent-rules.ts';
+import type { AgentRulesOptions } from './agent-rules.ts';
+import { planAgentFiles, type AgentTool } from './agent-targets.ts';
 import { HUB_DIR } from './model.ts';
 import type { ScaffoldSummary } from './scaffold.ts';
 import type { HubSource } from './source.ts';
@@ -78,6 +79,8 @@ export interface InitOptions extends AgentRulesOptions {
   dryRun?: boolean;
   /** Agent-rules snippet: true = add it; a string = skip it with that reason (host or `--no-agent-rules`). */
   agentRules?: true | string;
+  /** Coding agents to write the rules for (#222): default `['claude']`; others add AGENTS.md and a portable skill. */
+  agents?: readonly AgentTool[];
   /** Bootstrap: `repo` = the repository has content outside the hub and agent files; `apps` = only the `--app` folders count; a string = skip with that reason. */
   bootstrap?: 'repo' | 'apps' | { skip: string };
   /** Command the person runs for the bootstrap (named in the summary). */
@@ -192,13 +195,20 @@ export function initProject(ports: InitPorts, o: InitOptions): InitSummary {
   // 3. Agent-rules snippet.
   if (agentRules !== true) steps.push({ id: 'agent-rules', status: 'skipped', message: agentRules });
   else {
-    const plan = planAgentRules(ports.source(), o);
-    if (plan.action === 'present') steps.push({ id: 'agent-rules', status: 'done', message: `already in ${plan.file} – left as it is` });
-    else {
+    const plans = planAgentFiles(ports.source(), o.agents?.length ? o.agents : ['claude'], o);
+    const todo = plans.filter((p) => p.action !== 'present');
+    if (!todo.length) steps.push({ id: 'agent-rules', status: 'done', message: `already in ${plans.map((p) => p.file).join(', ')} – left as it is` });
+    else if (plans.length === 1) {
+      const plan = plans[0];
       if (!dryRun) ports.write(plan.file, plan.text);
       const what = plan.action === 'create' ? [`create ${plan.file} with`, `created ${plan.file} with`] : [`append to ${plan.file}`, `appended to ${plan.file}`];
       steps.push({ id: 'agent-rules', status: dryRun ? 'dry-run' : 'done', message: `${dryRun ? `would ${what[0]}` : what[1]} the Canon agent rules` });
       confirm.push(`Read the agent rules in ${plan.file} and commit them with the hub.`);
+    } else {
+      if (!dryRun) for (const p of todo) ports.write(p.file, p.text);
+      const verb = (p: (typeof plans)[number]) => (p.action === 'create' ? (dryRun ? 'would create' : 'created') : p.action === 'append' ? (dryRun ? 'would append to' : 'appended to') : 'already in, left as it is:');
+      steps.push({ id: 'agent-rules', status: dryRun ? 'dry-run' : 'done', message: `${dryRun ? 'would write' : 'wrote'} the Canon agent rules for ${(o.agents ?? []).join(', ')} (${todo.length} file(s))`, lines: plans.map((p) => `${verb(p)} ${p.file}`) });
+      confirm.push(`Read the agent files (${todo.map((p) => p.file).join(', ')}) and commit them with the hub.`);
     }
   }
 

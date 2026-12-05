@@ -1610,6 +1610,92 @@ function planReferences(root, planDir, ignore = []) {
   }
 }
 
+// src/agent-rules.ts
+var AGENT_RULES_START = "<!-- crafthall-canon:agent-rules v1 -->";
+var AGENT_RULES_END = "<!-- /crafthall-canon:agent-rules -->";
+var LEGACY_AGENT_RULES_PREFIX = "<!-- crafthall-product-hub:agent-rules";
+var AGENT_RULES_FILES = ["CLAUDE.md", "AGENTS.md"];
+function agentRulesSnippet({ hubDir = HUB_DIR, checkCommand = "canon check --all" } = {}) {
+  return [
+    AGENT_RULES_START,
+    "## Product docs (Crafthall Canon)",
+    "",
+    `- Everything that describes a product lives in one folder, \`${hubDir}/<id>/\` \u2013 business, product, architecture and the AI workflow, one topic per page. Read the hub README before you change the product.`,
+    "- Every change updates its docs **in the same change**: a new or changed feature updates `business-product/features/<slug>.md` and its row in `business-product/features/README.md`; a price, channel, gate or decision updates its page (`monetization.md`, `go-to-market.md`, `roadmap.md`, a decision record); any page the change made untrue is fixed.",
+    '- Every change adds one line to the hub README "Changelog": `- YYYY-MM-DD \u2013 what changed \u2013 <issue or PR>`.',
+    "- A change with no product impact (a refactor, tooling) says `no product doc change: <reason>` in the commit message or the pull request body instead.",
+    `- Before you hand over, run \`${checkCommand}\`; fix every problem it reports. New pages stay \`status: draft\` until a person confirms them.`,
+    AGENT_RULES_END,
+    ""
+  ].join("\n");
+}
+function planAgentRules(source, o = {}) {
+  const block = agentRulesSnippet(o);
+  const existing = AGENT_RULES_FILES.map((file) => ({ file, text: source.read(file) })).filter((f) => f.text != null);
+  const holder = existing.find((f) => f.text.includes(AGENT_RULES_START.replace(/ v\d+ -->$/, "")) || f.text.includes(LEGACY_AGENT_RULES_PREFIX));
+  if (holder) return { file: holder.file, action: "present", text: holder.text };
+  const target = existing[0];
+  if (!target) return { file: AGENT_RULES_FILES[0], action: "create", text: block };
+  const sep = target.text === "" ? "" : target.text.endsWith("\n\n") ? "" : target.text.endsWith("\n") ? "\n" : "\n\n";
+  return { file: target.file, action: "append", text: `${target.text}${sep}${block}` };
+}
+
+// src/agent-targets.ts
+var AGENT_TOOLS = ["claude", "codex", "cursor", "copilot", "opencode"];
+var AGENTS_FILE = "AGENTS.md";
+var PORTABLE_SKILL_FILE = ".agents/skills/canon-upkeep/SKILL.md";
+var CURSOR_RULE_FILE = ".cursor/rules/canon.mdc";
+function parseAgentTools(value) {
+  const names = value.split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (names.includes("all")) return { tools: [...AGENT_TOOLS], unknown: [] };
+  const unknown = names.filter((n) => !AGENT_TOOLS.includes(n));
+  const tools = AGENT_TOOLS.filter((t) => names.includes(t));
+  return { tools, unknown };
+}
+function portableSkill({ hubDir = HUB_DIR, checkCommand = "canon check --all" } = {}) {
+  return [
+    "---",
+    "name: canon-upkeep",
+    `description: Use after any change to a product's code or behaviour \u2013 update its Crafthall Canon docs in ${hubDir}/<id>/ in the same change and run ${checkCommand}.`,
+    "---",
+    "",
+    "# Keep the product docs current (Crafthall Canon)",
+    "",
+    `Every product has one docs folder, \`${hubDir}/<id>/\`. Its README holds the status and the Changelog.`,
+    "",
+    "1. Find the product the change belongs to (the project tagged `product:<id>`, or the folder named in the hub README).",
+    "2. Update `business-product/features/<slug>.md` of every feature the change adds or changes, and its row in `business-product/features/README.md`.",
+    "3. A price, channel, gate or decision changed: update its page (`monetization.md`, `go-to-market.md`, `roadmap.md`, a decision record).",
+    "4. Fix any page the change made untrue.",
+    '5. Add one line to the hub README "Changelog": `- YYYY-MM-DD \u2013 what changed \u2013 <issue or PR>`.',
+    "6. No product impact (a refactor, tooling): write `no product doc change: <reason>` in the commit message or the pull request body instead.",
+    `7. Run \`${checkCommand}\` and fix every problem it reports. New pages stay \`status: draft\` until a person confirms them.`,
+    ""
+  ].join("\n");
+}
+function cursorRule({ hubDir = HUB_DIR, checkCommand = "canon check --all" } = {}) {
+  return ["---", `description: Crafthall Canon \u2013 keep ${hubDir}/<id>/ current with every change`, "alwaysApply: true", "---", "", `Follow the "Product docs (Crafthall Canon)" rules in @${AGENTS_FILE}: update the product's pages in \`${hubDir}/<id>/\` and its Changelog in the same change, then run \`${checkCommand}\`.`, ""].join("\n");
+}
+function blockIn(source, file, o) {
+  const block = agentRulesSnippet(o);
+  const text = source.read(file);
+  if (text == null) return { file, action: "create", text: block };
+  if (text.includes(AGENT_RULES_START.replace(/ v\d+ -->$/, "")) || text.includes(AGENT_RULES_END)) return { file, action: "present", text };
+  const sep = text === "" ? "" : text.endsWith("\n\n") ? "" : text.endsWith("\n") ? "\n" : "\n\n";
+  return { file, action: "append", text: `${text}${sep}${block}` };
+}
+var whole = (source, file, text) => source.read(file) != null ? { file, action: "present", text: source.read(file) } : { file, action: "create", text };
+function planAgentFiles(source, tools, o = {}) {
+  const plans = [];
+  if (tools.includes("claude")) plans.push(planAgentRules(source, o));
+  const others = tools.filter((t) => t !== "claude");
+  if (!others.length) return plans;
+  if (!plans.some((p) => p.file === AGENTS_FILE)) plans.push(blockIn(source, AGENTS_FILE, o));
+  plans.push(whole(source, PORTABLE_SKILL_FILE, portableSkill(o)));
+  if (others.includes("cursor")) plans.push(whole(source, CURSOR_RULE_FILE, cursorRule(o)));
+  return plans;
+}
+
 // src/use-case-evidence.ts
 var decode = (s) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, "&");
 var attr = (tag, name) => {
@@ -1675,36 +1761,6 @@ function formatEvidence(r) {
   }
   lines.push(`${r.verified} of ${r.total} current use case${r.total === 1 ? "" : "s"} verified at this revision.`);
   return lines;
-}
-
-// src/agent-rules.ts
-var AGENT_RULES_START = "<!-- crafthall-canon:agent-rules v1 -->";
-var AGENT_RULES_END = "<!-- /crafthall-canon:agent-rules -->";
-var LEGACY_AGENT_RULES_PREFIX = "<!-- crafthall-product-hub:agent-rules";
-var AGENT_RULES_FILES = ["CLAUDE.md", "AGENTS.md"];
-function agentRulesSnippet({ hubDir = HUB_DIR, checkCommand = "canon check --all" } = {}) {
-  return [
-    AGENT_RULES_START,
-    "## Product docs (Crafthall Canon)",
-    "",
-    `- Everything that describes a product lives in one folder, \`${hubDir}/<id>/\` \u2013 business, product, architecture and the AI workflow, one topic per page. Read the hub README before you change the product.`,
-    "- Every change updates its docs **in the same change**: a new or changed feature updates `business-product/features/<slug>.md` and its row in `business-product/features/README.md`; a price, channel, gate or decision updates its page (`monetization.md`, `go-to-market.md`, `roadmap.md`, a decision record); any page the change made untrue is fixed.",
-    '- Every change adds one line to the hub README "Changelog": `- YYYY-MM-DD \u2013 what changed \u2013 <issue or PR>`.',
-    "- A change with no product impact (a refactor, tooling) says `no product doc change: <reason>` in the commit message or the pull request body instead.",
-    `- Before you hand over, run \`${checkCommand}\`; fix every problem it reports. New pages stay \`status: draft\` until a person confirms them.`,
-    AGENT_RULES_END,
-    ""
-  ].join("\n");
-}
-function planAgentRules(source, o = {}) {
-  const block = agentRulesSnippet(o);
-  const existing = AGENT_RULES_FILES.map((file) => ({ file, text: source.read(file) })).filter((f) => f.text != null);
-  const holder = existing.find((f) => f.text.includes(AGENT_RULES_START.replace(/ v\d+ -->$/, "")) || f.text.includes(LEGACY_AGENT_RULES_PREFIX));
-  if (holder) return { file: holder.file, action: "present", text: holder.text };
-  const target = existing[0];
-  if (!target) return { file: AGENT_RULES_FILES[0], action: "create", text: block };
-  const sep = target.text === "" ? "" : target.text.endsWith("\n\n") ? "" : target.text.endsWith("\n") ? "\n" : "\n\n";
-  return { file: target.file, action: "append", text: `${target.text}${sep}${block}` };
 }
 
 // src/init.ts
@@ -1778,13 +1834,20 @@ function initProject(ports, o) {
   }
   if (agentRules !== true) steps.push({ id: "agent-rules", status: "skipped", message: agentRules });
   else {
-    const plan = planAgentRules(ports.source(), o);
-    if (plan.action === "present") steps.push({ id: "agent-rules", status: "done", message: `already in ${plan.file} \u2013 left as it is` });
-    else {
+    const plans = planAgentFiles(ports.source(), o.agents?.length ? o.agents : ["claude"], o);
+    const todo = plans.filter((p) => p.action !== "present");
+    if (!todo.length) steps.push({ id: "agent-rules", status: "done", message: `already in ${plans.map((p) => p.file).join(", ")} \u2013 left as it is` });
+    else if (plans.length === 1) {
+      const plan = plans[0];
       if (!dryRun) ports.write(plan.file, plan.text);
       const what = plan.action === "create" ? [`create ${plan.file} with`, `created ${plan.file} with`] : [`append to ${plan.file}`, `appended to ${plan.file}`];
       steps.push({ id: "agent-rules", status: dryRun ? "dry-run" : "done", message: `${dryRun ? `would ${what[0]}` : what[1]} the Canon agent rules` });
       confirm.push(`Read the agent rules in ${plan.file} and commit them with the hub.`);
+    } else {
+      if (!dryRun) for (const p of todo) ports.write(p.file, p.text);
+      const verb = (p) => p.action === "create" ? dryRun ? "would create" : "created" : p.action === "append" ? dryRun ? "would append to" : "appended to" : "already in, left as it is:";
+      steps.push({ id: "agent-rules", status: dryRun ? "dry-run" : "done", message: `${dryRun ? "would write" : "wrote"} the Canon agent rules for ${(o.agents ?? []).join(", ")} (${todo.length} file(s))`, lines: plans.map((p) => `${verb(p)} ${p.file}`) });
+      confirm.push(`Read the agent files (${todo.map((p) => p.file).join(", ")}) and commit them with the hub.`);
     }
   }
   let hq;
@@ -1850,7 +1913,7 @@ function formatInitSummary(sum, label = "canon init") {
 // src/cli.ts
 var USAGE_NEW = 'usage: canon new <id> [--stage idea|validation|building|live] [--name "<Name>"] [--pitch "<one line>"] [--team <id>] [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]';
 var USAGE_CHECK = "usage: canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]";
-var USAGE_INIT = "usage: canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]";
+var USAGE_INIT = "usage: canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--agents claude,codex,cursor,copilot,opencode|all] [--no-bootstrap]";
 var USAGE_EVIDENCE = "usage: canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]";
 var USAGE = `${USAGE_NEW}
 ${USAGE_CHECK}
@@ -1988,6 +2051,7 @@ function init(argv, o) {
   let noHq = false;
   let agentRules = o.agentRules ?? true;
   let bootstrap = o.bootstrap ?? "repo";
+  let agents = ["claude"];
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -1995,7 +2059,15 @@ function init(argv, o) {
     else if (a === "--no-hq") noHq = true;
     else if (a === "--no-agent-rules") agentRules = "turned off (--no-agent-rules)";
     else if (a === "--no-bootstrap") bootstrap = { skip: "turned off (--no-bootstrap)" };
-    else if (a === "--hq") {
+    else if (a === "--agents") {
+      const v = argv[++i];
+      const parsedTools = v == null || v.startsWith("--") ? null : parseAgentTools(v);
+      if (!parsedTools || parsedTools.unknown.length || !parsedTools.tools.length) {
+        err(`${initLabel} \u2013 --agents needs a list of ${AGENT_TOOLS.join(", ")} or all${parsedTools?.unknown.length ? `, not ${parsedTools.unknown.join(", ")}` : ""} (${initUsage})`);
+        return 2;
+      }
+      agents = parsedTools.tools;
+    } else if (a === "--hq") {
       const v = argv[++i];
       if (v == null || v.startsWith("--")) {
         err(`${initLabel} \u2013 --hq needs a file (${initUsage})`);
@@ -2039,7 +2111,7 @@ ${initUsage}`);
       return { problems: report.problems.map((x) => x.message), completeness: p?.completeness ?? null, findings: (p?.findings || []).map((f) => f.text) };
     }
   };
-  const summary = initProject(ports, { today, dryRun: parsed.opts.dryRun, agentRules, bootstrap, bootstrapHint: o.bootstrapHint, hqCommand: o.hqCommand, hubDir, checkCommand: o.checkCommand, label: initLabel });
+  const summary = initProject(ports, { today, dryRun: parsed.opts.dryRun, agentRules, agents, bootstrap, bootstrapHint: o.bootstrapHint, hqCommand: o.hqCommand, hubDir, checkCommand: o.checkCommand, label: initLabel });
   if (json) log(JSON.stringify(summary, null, 2));
   else (summary.ok ? log : err)(formatInitSummary(summary, initLabel));
   return summary.ok ? 0 : 1;

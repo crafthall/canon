@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Coding agents beyond Claude Code** (#222): `canon init --agents codex,cursor,copilot,opencode` (or `all`; default `claude`, unchanged) writes the agent rules for each tool. It does three things:
+  - It adds the rules block to `AGENTS.md`, which Codex, Cursor, GitHub Copilot's coding agent and OpenCode read.
+  - It adds a portable skill, `.agents/skills/canon-upkeep/SKILL.md`, with the steps to update the hub after a change.
+  - For Cursor, it also adds `.cursor/rules/canon.mdc` (`alwaysApply: true`), which points to the same rules.
+
+  Every file names the same hub folder, pages and check command as the Claude Code block, and a differential test keeps them equal. Nothing already there is overwritten. Core exports: `AGENT_TOOLS`, `parseAgentTools`, `planAgentFiles`, `portableSkill`, `cursorRule`.
 - **`canon evidence`** (#251): `canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json]` reads the JUnit XML of an existing test run. For each `current` use case it shows `passed`, `failed`, `skipped`, `partial` (some skipped), `missing`, `stale` (passed at another commit) or `unknown-revision`, with the matching tests and the commit.
   - A test belongs to a use case when the use case id is a whole word of its identifier.
   - Only a run that passes at the revision under review counts as verified. That revision is `--revision`, else HEAD.
