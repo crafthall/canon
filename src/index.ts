@@ -18,6 +18,7 @@ export * from './report.ts';
 export * from './citations.ts';
 export * from './recall.ts';
 export * from './change-coupled.ts';
+export * from './propose.ts';
 export * from './agent-rules.ts';
 export * from './agent-targets.ts';
 export * from './init.ts';

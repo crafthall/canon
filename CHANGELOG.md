@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`canon propose`** (#219): this command updates the docs from a change.
+  - It reads the changed files (`git diff --name-only <base>` plus untracked files, or `--files`).
+  - For each product whose code changed without its docs (the change-coupled rule), it proposes the delta: the feature page (`updated:` and a `## Changelog` line), the catalog row's status when it differs from the page, and the hub README Changelog line `- YYYY-MM-DD – <summary> – <ref>`.
+  - The feature is the page that names a changed path, or whose slug appears in one. When none matches, the command asks for `--feature`; it never guesses.
+  - Without `--write` it prints a diff that `git apply` accepts. With `--write` it applies the diff and re-runs the change-coupled check.
+  - Exit codes: 0 when there is nothing to do or the proposal is complete; 1 when a product needs `--feature` or the check still fails; 2 on a usage error.
+  - Core exports: `proposeDocUpdate`, `addChangelogLine`, `unifiedDiff`, `formatProposal`, `filesAfter`.
 - **Coding agents beyond Claude Code** (#222): `canon init --agents codex,cursor,copilot,opencode` (or `all`; default `claude`, unchanged) writes the agent rules for each tool. It does three things:
   - It adds the rules block to `AGENTS.md`, which Codex, Cursor, GitHub Copilot's coding agent and OpenCode read.
   - It adds a portable skill, `.agents/skills/canon-upkeep/SKILL.md`, with the steps to update the hub after a change.
