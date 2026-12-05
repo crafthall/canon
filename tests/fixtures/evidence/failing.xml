@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites revision="1111111aaaaaaa">
+  <testsuite name="all">
+    <testcase classname="tests/sum.e2e.test.ts" name="UC-DEMO-01 · adds two numbers"><failure message="expected 4, got 5">AssertionError</failure></testcase>
+    <testcase classname="tests/sum.e2e.test.ts" name="UC-DEMO-01 · adds negative numbers"/>
+    <testcase classname="tests/export.e2e.test.ts" name="UC-DEMO-02 · exports"><error message="boom"/></testcase>
+    <testcase classname="tests/share.e2e.test.ts" name="UC-DEMO-03 · shares a link"/>
+  </testsuite>
+</testsuites>
