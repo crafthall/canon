@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`canon build`** (#223): `canon build <id>|--all [--out <file.html>]` writes the hub as one static HTML file that opens offline, with no script, external link, font or image (inline CSS, light and dark).
+  - For each product it shows the pitch, stage and completeness; the features (status, last update, what each does); the decision records; and the hub changelog.
+  - It works without Crafthall or a server, and it never changes the hub.
+  - Core exports: `staticHub`, `renderStaticHub`, `changelogLines`.
+  - A live `canon view` with hot reload is not built yet.
 - **`canon propose`** (#219): this command updates the docs from a change.
   - It reads the changed files (`git diff --name-only <base>` plus untracked files, or `--files`).
   - For each product whose code changed without its docs (the change-coupled rule), it proposes the delta: the feature page (`updated:` and a `## Changelog` line), the catalog row's status when it differs from the page, and the hub README Changelog line `- YYYY-MM-DD – <summary> – <ref>`.

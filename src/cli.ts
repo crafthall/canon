@@ -9,6 +9,8 @@
  *               (src/use-case-evidence.ts: test results per current use case for the revision under review, read-only)
  *   canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--write] [--json]
  *               (src/propose.ts: the doc delta for a change – feature page, catalog row, hub changelog)
+ *   canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]
+ *               (src/static-view.ts: the hub as one static HTML file that opens offline)
  * Exit codes: 0 = OK (created, or no problem), 1 = refused or problems found, 2 = usage error, 3 = internal error
  * (an exception the command did not expect – a bug or an unreadable file; one line on stderr, no report on stdout, so
  * it never reads as "problems found"). A project package.json that is not JSON is a problem (rule package-json), not 3.
@@ -35,6 +37,7 @@ import { formatEvidence, readJUnit, useCaseEvidence } from './use-case-evidence.
 import { checkChangeCoupled, changeCoupledProblems } from './change-coupled.ts';
 import { taggedProjects } from './check.ts';
 import { filesAfter, formatProposal, proposeDocUpdate, unifiedDiff } from './propose.ts';
+import { renderStaticHub, staticHub } from './static-view.ts';
 import { formatInitSummary, initProject, type InitOptions, type InitPorts } from './init.ts';
 
 export interface Io {
@@ -47,7 +50,8 @@ export const USAGE_CHECK = 'usage: canon check <id>|--all [--json] [--root <dir>
 export const USAGE_INIT = 'usage: canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--agents claude,codex,cursor,copilot,opencode|all] [--no-bootstrap]';
 export const USAGE_EVIDENCE = 'usage: canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]';
 export const USAGE_PROPOSE = 'usage: canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--today <YYYY-MM-DD>] [--write] [--json] [--root <dir>]';
-const USAGE = `${USAGE_NEW}\n${USAGE_CHECK}\n${USAGE_INIT}\n${USAGE_EVIDENCE}\n${USAGE_PROPOSE}\nusage: canon --version`;
+export const USAGE_BUILD = 'usage: canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]';
+const USAGE = `${USAGE_NEW}\n${USAGE_CHECK}\n${USAGE_INIT}\n${USAGE_EVIDENCE}\n${USAGE_PROPOSE}\n${USAGE_BUILD}\nusage: canon --version`;
 
 export interface CheckHostOptions extends Io {
   /** Repo root when `--root` is not given (default: the working directory). */
@@ -452,6 +456,57 @@ export function runPropose(argv: readonly string[], o: Io & { root?: string } = 
   });
 }
 
+/**
+ * `canon build` (#223): writes the hub – one product or all – as one static HTML file (default `canon-hub.html` in the
+ * working folder) that opens offline: features, decisions and changelog per product. Exit 0 written, 2 usage error.
+ * It never changes the hub; check problems are named in the page, not a failure here.
+ */
+export function runBuild(argv: readonly string[], o: Io & { root?: string } = {}): number {
+  const err = o.err ?? console.error;
+  const log = o.log ?? console.log;
+  const label = 'canon build';
+  return guarded(label, err, () => {
+    let only: string | null = null;
+    let all = false;
+    let out = 'canon-hub.html';
+    let root = o.root ?? process.cwd();
+    let hubDir: string | null = null;
+    let today = new Date().toISOString().slice(0, 10);
+    const fail = (msg: string) => {
+      err(`${label} – ${msg} (${USAGE_BUILD})`);
+      return 2;
+    };
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === '--all') all = true;
+      else if (a === '--out' || a === '--root' || a === '--hub-dir' || a === '--today') {
+        const v = argv[++i];
+        if (v == null || v.startsWith('--')) return fail(`${a} needs a value`);
+        if (a === '--out') out = v;
+        else if (a === '--root') root = resolve(v);
+        else if (a === '--hub-dir') hubDir = v.replace(/\/+$/, '');
+        else {
+          if (!isIsoDate(v)) return fail(`--today must be a date YYYY-MM-DD, got "${v}"`);
+          today = v;
+        }
+      } else if (a.startsWith('--')) return fail(`unknown option ${a}`);
+      else if (only == null) only = a;
+      else return fail(`unexpected argument "${a}"`);
+    }
+    if (only && all) return fail('give a product id or --all, not both');
+    if (!only && !all) return fail('missing <id> or --all');
+    if (hubDir == null) hubDir = hubDirOf(root, label, err);
+    if (only && !existsSync(join(root, hubDir, only))) return fail(`no product folder ${hubDir}/${only}`);
+    const model = staticHub(nodeSource(root), { hubDir, only, today, generated: today, template: nodeSource(BUNDLED_TEMPLATE_DIR) });
+    if (!model.products.length) return fail(`no product folder in ${hubDir}`);
+    const file = resolve(root, out);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, renderStaticHub(model));
+    log(`${label} – wrote ${file} (${model.products.length} product${model.products.length === 1 ? '' : 's'}, ${model.products.reduce((n, p) => n + p.features.length, 0)} features, ${model.products.reduce((n, p) => n + p.decisions.length, 0)} decisions); open it in a browser, no server needed`);
+    return 0;
+  });
+}
+
 /** The package version (`canon --version`): package.json sits one folder above src/ and dist/. */
 export function packageVersion(): string {
   return (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
@@ -470,6 +525,7 @@ export function main(argv: readonly string[], io: Io = {}): number {
   if (cmd === 'init') return runInit(rest, io);
   if (cmd === 'evidence') return runEvidence(rest, io);
   if (cmd === 'propose') return runPropose(rest, io);
+  if (cmd === 'build') return runBuild(rest, io);
   if (cmd === '--help' || cmd === '-h' || cmd === 'help') {
     (io.log ?? console.log)(USAGE);
     return 0;

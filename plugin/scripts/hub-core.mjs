@@ -1964,6 +1964,73 @@ function formatProposal(p) {
   return lines;
 }
 
+// src/static-view.ts
+function changelogLines(readme) {
+  const lines = String(readme ?? "").split(/\r?\n/);
+  const at = lines.findIndex((l) => /^##\s+Changelog\s*$/.test(l));
+  if (at < 0) return [];
+  const out = [];
+  for (const l of lines.slice(at + 1)) {
+    if (/^##?\s/.test(l)) break;
+    const m = /^\s*[-*]\s+(.*\S)\s*$/.exec(l);
+    if (m) out.push(m[1]);
+  }
+  return out;
+}
+function staticHub(source, o) {
+  const report = hubReport(source, o);
+  return {
+    hubDir: report.hubDir,
+    generated: o.generated,
+    problems: report.counts.problems,
+    products: report.products.map((p) => ({
+      id: p.id,
+      name: p.name,
+      pitch: p.pitch,
+      stage: p.stageLabel ?? p.stage,
+      completeness: p.completeness,
+      features: p.features.map((f) => ({ slug: f.slug, title: f.title, status: f.status, updated: f.updated, summary: featureSummary(source.read(f.file) ?? "") })),
+      decisions: p.adrs.map((a) => ({ label: a.label, title: a.title, status: a.status, date: a.date })),
+      changelog: changelogLines(source.read(`${report.hubDir}/${p.id}/README.md`))
+    }))
+  };
+}
+var inline = (s) => escapeHtml(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1");
+var CSS = `
+:root{color-scheme:light dark;--fg:#1d1d1f;--muted:#5f6368;--line:#d9dce1;--bg:#fff;--chip:#eef1f5}
+@media (prefers-color-scheme:dark){:root{--fg:#ececf1;--muted:#a4a8b0;--line:#3a3d44;--bg:#16171a;--chip:#2a2d33}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:32px 24px 64px}h1{font-size:26px;margin:0 0 4px}h2{font-size:21px;margin:40px 0 4px}
+h3{font-size:16px;margin:24px 0 8px}p.meta,.muted{color:var(--muted)}nav a{margin-right:12px}
+table{width:100%;border-collapse:collapse;margin:4px 0 8px}th,td{text-align:left;vertical-align:top;padding:7px 10px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--muted);font-weight:600}.chip{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--chip);font-size:12.5px;white-space:nowrap}
+code{font:13px ui-monospace,Menlo,monospace}ul.log{padding-left:20px}ul.log li{margin:3px 0}section{border-top:1px solid var(--line);margin-top:32px}
+`;
+function renderStaticHub(h) {
+  const pct2 = (c) => c == null ? "not assessed" : `${Math.round(c * 100)} %`;
+  const product = (p) => {
+    const features = p.features.length ? `<table><thead><tr><th>Feature</th><th>Status</th><th>Updated</th><th>What it does</th></tr></thead><tbody>${p.features.map((f) => `<tr id="${escapeHtml(`${p.id}-feature-${f.slug}`)}"><td>${escapeHtml(f.title)}</td><td><span class="chip">${escapeHtml(f.status)}</span></td><td>${escapeHtml(f.updated ?? "\u2013")}</td><td>${inline(f.summary || "\u2013")}</td></tr>`).join("")}</tbody></table>` : '<p class="muted">No feature page yet.</p>';
+    const decisions = p.decisions.length ? `<table><thead><tr><th>Record</th><th>Decision</th><th>Status</th><th>Date</th></tr></thead><tbody>${p.decisions.map((d) => `<tr><td>${escapeHtml(d.label)}</td><td>${escapeHtml(d.title)}</td><td><span class="chip">${escapeHtml(d.status)}</span></td><td>${escapeHtml(d.date ?? "\u2013")}</td></tr>`).join("")}</tbody></table>` : '<p class="muted">No decision record yet.</p>';
+    const log = p.changelog.length ? `<ul class="log">${p.changelog.map((l) => `<li>${inline(l)}</li>`).join("")}</ul>` : '<p class="muted">No changelog line yet.</p>';
+    return `<section id="${escapeHtml(p.id)}"><h2>${escapeHtml(p.name)}</h2><p class="meta">${escapeHtml(p.id)} \xB7 ${escapeHtml(p.stage ?? "no stage")} \xB7 completeness ${pct2(p.completeness)}</p>${p.pitch ? `<p>${inline(p.pitch)}</p>` : ""}<h3>Features (${p.features.length})</h3>${features}<h3>Decisions (${p.decisions.length})</h3>${decisions}<h3>Changelog</h3>${log}</section>`;
+  };
+  const title = h.products.length === 1 ? `${h.products[0].name} \u2013 product docs` : "Product docs";
+  return [
+    "<!DOCTYPE html>",
+    '<html lang="en"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>${escapeHtml(title)}</title>`,
+    `<style>${CSS.trim()}</style>`,
+    "</head><body><main>",
+    `<h1>${escapeHtml(title)}</h1>`,
+    `<p class="meta">Built by canon build from <code>${escapeHtml(h.hubDir)}</code> on ${escapeHtml(h.generated)} \xB7 ${h.products.length} product${h.products.length === 1 ? "" : "s"} \xB7 ${h.problems ? `${h.problems} check problem${h.problems === 1 ? "" : "s"} \u2013 run canon check` : "canon check: no problem"}</p>`,
+    h.products.length > 1 ? `<nav>${h.products.map((p) => `<a href="#${escapeHtml(p.id)}">${escapeHtml(p.name)}</a>`).join("")}</nav>` : "",
+    ...h.products.map(product),
+    "</main></body></html>",
+    ""
+  ].join("\n");
+}
+
 // src/init.ts
 var INIT_SUMMARY_SCHEMA_VERSION = 1;
 var INIT_STEPS = ["scaffold", "bootstrap", "agent-rules", "hq-check", "optimize-baseline", "summary"];
@@ -2117,11 +2184,13 @@ var USAGE_CHECK = "usage: canon check <id>|--all [--json] [--root <dir>] [--hub-
 var USAGE_INIT = "usage: canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--agents claude,codex,cursor,copilot,opencode|all] [--no-bootstrap]";
 var USAGE_EVIDENCE = "usage: canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]";
 var USAGE_PROPOSE = 'usage: canon propose [--base <ref>] [--files <a,b>] [--summary "<text>"] [--ref <#N>] [--feature [<product>:]<slug>]... [--today <YYYY-MM-DD>] [--write] [--json] [--root <dir>]';
+var USAGE_BUILD = "usage: canon build <id>|--all [--out <file.html>] [--root <dir>] [--hub-dir <dir>] [--today <YYYY-MM-DD>]";
 var USAGE = `${USAGE_NEW}
 ${USAGE_CHECK}
 ${USAGE_INIT}
 ${USAGE_EVIDENCE}
 ${USAGE_PROPOSE}
+${USAGE_BUILD}
 usage: canon --version`;
 var EXIT_INTERNAL = 3;
 function guarded(label, err, run) {
@@ -2449,6 +2518,51 @@ ${problems.map((l) => `  ${l}`).join("\n")}`);
     return after.ok ? 0 : 1;
   });
 }
+function runBuild(argv, o = {}) {
+  const err = o.err ?? console.error;
+  const log = o.log ?? console.log;
+  const label = "canon build";
+  return guarded(label, err, () => {
+    let only = null;
+    let all = false;
+    let out = "canon-hub.html";
+    let root = o.root ?? process.cwd();
+    let hubDir = null;
+    let today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+    const fail = (msg) => {
+      err(`${label} \u2013 ${msg} (${USAGE_BUILD})`);
+      return 2;
+    };
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === "--all") all = true;
+      else if (a === "--out" || a === "--root" || a === "--hub-dir" || a === "--today") {
+        const v = argv[++i];
+        if (v == null || v.startsWith("--")) return fail(`${a} needs a value`);
+        if (a === "--out") out = v;
+        else if (a === "--root") root = resolve2(v);
+        else if (a === "--hub-dir") hubDir = v.replace(/\/+$/, "");
+        else {
+          if (!isIsoDate(v)) return fail(`--today must be a date YYYY-MM-DD, got "${v}"`);
+          today = v;
+        }
+      } else if (a.startsWith("--")) return fail(`unknown option ${a}`);
+      else if (only == null) only = a;
+      else return fail(`unexpected argument "${a}"`);
+    }
+    if (only && all) return fail("give a product id or --all, not both");
+    if (!only && !all) return fail("missing <id> or --all");
+    if (hubDir == null) hubDir = hubDirOf(root, label, err);
+    if (only && !existsSync3(join3(root, hubDir, only))) return fail(`no product folder ${hubDir}/${only}`);
+    const model = staticHub(nodeSource(root), { hubDir, only, today, generated: today, template: nodeSource(BUNDLED_TEMPLATE_DIR) });
+    if (!model.products.length) return fail(`no product folder in ${hubDir}`);
+    const file = resolve2(root, out);
+    mkdirSync2(dirname3(file), { recursive: true });
+    writeFileSync2(file, renderStaticHub(model));
+    log(`${label} \u2013 wrote ${file} (${model.products.length} product${model.products.length === 1 ? "" : "s"}, ${model.products.reduce((n, p) => n + p.features.length, 0)} features, ${model.products.reduce((n, p) => n + p.decisions.length, 0)} decisions); open it in a browser, no server needed`);
+    return 0;
+  });
+}
 function packageVersion() {
   return JSON.parse(readFileSync3(new URL("../package.json", import.meta.url), "utf8")).version;
 }
@@ -2464,6 +2578,7 @@ function main(argv, io = {}) {
   if (cmd === "init") return runInit(rest, io);
   if (cmd === "evidence") return runEvidence(rest, io);
   if (cmd === "propose") return runPropose(rest, io);
+  if (cmd === "build") return runBuild(rest, io);
   if (cmd === "--help" || cmd === "-h" || cmd === "help") {
     (io.log ?? console.log)(USAGE);
     return 0;
