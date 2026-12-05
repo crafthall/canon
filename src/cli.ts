@@ -4,6 +4,8 @@
  *   canon new <id> [--stage idea|validation|building|live] [--name "<Name>"] [--pitch "<one line>"] [--team <id>]
  *               [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]
  *   canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]
+ *   canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]
+ *               (src/use-case-evidence.ts: test results per current use case for the revision under review, read-only)
  *   canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]   (*               src/init.ts: canon new → bootstrap note → agent rules → Crafthall agents check offline → Optimize → summary)
  * Exit codes: 0 = OK (created, or no problem), 1 = refused or problems found, 2 = usage error, 3 = internal error
  * (an exception the command did not expect – a bug or an unreadable file; one line on stderr, no report on stdout, so
@@ -13,6 +15,7 @@
  * with its own labels and host-only options; the command line itself has none of them. `--today` (default: the real
  * date, UTC) is the date the experiments overdue rule compares `revisit-by` with – the core itself has no clock.
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -24,6 +27,8 @@ import { describeAction, parseNewArgs, planNew, PLANS_DIR, subSource, type PlanN
 import { overlaySource } from './source.ts';
 import { applyPlan, BUNDLED_TEMPLATE_DIR, nodeSource, planReferences } from './node.ts';
 import { findHq, listRepoFiles, nodeOptimize, runHqOffline } from './init-node.ts';
+import { readUseCases } from './use-cases.ts';
+import { formatEvidence, readJUnit, useCaseEvidence } from './use-case-evidence.ts';
 import { formatInitSummary, initProject, type InitOptions, type InitPorts } from './init.ts';
 
 export interface Io {
@@ -34,7 +39,8 @@ export interface Io {
 export const USAGE_NEW = 'usage: canon new <id> [--stage idea|validation|building|live] [--name "<Name>"] [--pitch "<one line>"] [--team <id>] [--app <nx-project>[:<role>]]... [--plan <business-plan-id>] [--issue <N>] [--dry-run] [--root <dir>]';
 export const USAGE_CHECK = 'usage: canon check <id>|--all [--json] [--root <dir>] [--hub-dir <dir>] [--plans-dir <dir>] [--today <YYYY-MM-DD>]';
 export const USAGE_INIT = 'usage: canon init <id> [the canon new options] [--json] [--hq <file>] [--no-hq] [--no-agent-rules] [--no-bootstrap]';
-const USAGE = `${USAGE_NEW}\n${USAGE_CHECK}\n${USAGE_INIT}\nusage: canon --version`;
+export const USAGE_EVIDENCE = 'usage: canon evidence <id> --results <junit.xml> [--results-revision <sha>] [--revision <sha>] [--json] [--root <dir>]';
+const USAGE = `${USAGE_NEW}\n${USAGE_CHECK}\n${USAGE_INIT}\n${USAGE_EVIDENCE}\nusage: canon --version`;
 
 export interface CheckHostOptions extends Io {
   /** Repo root when `--root` is not given (default: the working directory). */
@@ -285,6 +291,68 @@ function init(argv: readonly string[], o: InitHostOptions): number {
   return summary.ok ? 0 : 1;
 }
 
+/**
+ * `canon evidence` (#251): the test results of one run laid over the product's current use cases. Read-only. Exit 0 when
+ * every current use case has a passing test for the revision under review, 1 when one has not, 2 on a usage error.
+ * The revision under review is `--revision`, else the repository's HEAD; the run's revision is `--results-revision`,
+ * else the `revision` attribute of the XML. Without a use-cases page there is nothing to show: exit 2.
+ */
+export function runEvidence(argv: readonly string[], o: Io & { root?: string } = {}): number {
+  const err = o.err ?? console.error;
+  const log = o.log ?? console.log;
+  const label = 'canon evidence';
+  return guarded(label, err, () => {
+    let id: string | null = null;
+    let results: string | null = null;
+    let runRev: string | null = null;
+    let rev: string | null = null;
+    let json = false;
+    let root = o.root ?? process.cwd();
+    const fail = (msg: string) => {
+      err(`${label} – ${msg} (${USAGE_EVIDENCE})`);
+      return 2;
+    };
+    for (let i = 0; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === '--json') json = true;
+      else if (a === '--results' || a === '--results-revision' || a === '--revision' || a === '--root') {
+        const v = argv[++i];
+        if (v == null || v.startsWith('--')) return fail(`${a} needs a value`);
+        if (a === '--results') results = v;
+        else if (a === '--results-revision') runRev = v;
+        else if (a === '--revision') rev = v;
+        else root = resolve(v);
+      } else if (a.startsWith('--')) return fail(`unknown option ${a}`);
+      else if (id == null) id = a;
+      else return fail(`unexpected argument "${a}"`);
+    }
+    if (!id) return fail('missing <id>');
+    if (!results) return fail('missing --results <junit.xml>');
+    const hubDir = hubDirOf(root, label, err);
+    const page = join(root, hubDir, id, 'business-product', 'use-cases.md');
+    if (!existsSync(page)) {
+      err(`${label} – ${hubDir}/${id} has no business-product/use-cases.md: no use case to show evidence for (${USAGE_EVIDENCE})`);
+      return 2;
+    }
+    const file = resolve(root, results);
+    if (!existsSync(file)) return fail(`no results file ${results}`);
+    const run = readJUnit(readFileSync(file, 'utf8'));
+    if (!run.tests.length) return fail(`${results} holds no JUnit test case`);
+    if (runRev) run.revision = runRev;
+    if (!rev) {
+      try {
+        rev = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
+      } catch {
+        rev = null;
+      }
+    }
+    const report = useCaseEvidence(readUseCases(readFileSync(page, 'utf8')), run, rev);
+    if (json) log(JSON.stringify({ schemaVersion: 1, product: id, ...report }, null, 2));
+    else log(formatEvidence(report).join('\n'));
+    return report.verified === report.total ? 0 : 1;
+  });
+}
+
 /** The package version (`canon --version`): package.json sits one folder above src/ and dist/. */
 export function packageVersion(): string {
   return (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version;
@@ -301,6 +369,7 @@ export function main(argv: readonly string[], io: Io = {}): number {
   if (cmd === 'new') return runNew(rest, io);
   if (cmd === 'check') return runCheck(rest, io);
   if (cmd === 'init') return runInit(rest, io);
+  if (cmd === 'evidence') return runEvidence(rest, io);
   if (cmd === '--help' || cmd === '-h' || cmd === 'help') {
     (io.log ?? console.log)(USAGE);
     return 0;

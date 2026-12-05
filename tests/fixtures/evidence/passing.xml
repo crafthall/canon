@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="vitest" revision="1111111aaaaaaa">
+  <testsuite name="tests/sum.e2e.test.ts">
+    <testcase classname="tests/sum.e2e.test.ts" name="UC-DEMO-01 · adds two numbers" time="0.1"/>
+    <testcase classname="tests/sum.e2e.test.ts" name="UC-DEMO-01 · adds negative numbers" time="0.1"></testcase>
+    <testcase classname="tests/export.e2e.test.ts" name="UC-DEMO-02 &amp; CSV · exports" time="0.1"/>
+    <testcase classname="tests/share.e2e.test.ts" name="UC-DEMO-03 · shares a link" time="0.1"/>
+    <testcase classname="tests/history.test.ts" name="UC-DEMO-010 · keeps the history" time="0.1"/>
+  </testsuite>
+</testsuites>
